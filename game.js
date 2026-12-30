@@ -74,14 +74,16 @@ const AudioSys = {
   },
   noise(dur, vol, filterFreq) {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime, len = Math.floor(this.ctx.sampleRate * dur);
-    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const t = this.ctx.currentTime;
+    if (!this.noiseBuf) {
+      this.noiseBuf = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf;
     const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = filterFreq || 1200;
-    const g = this.ctx.createGain(); g.gain.value = vol || 0.25;
-    src.connect(f); f.connect(g); g.connect(this.sfxGain); src.start(t);
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(vol || 0.25, t); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(this.sfxGain); src.start(t); src.stop(t + dur);
   },
   click() { this.tone(700, 0.07, 'triangle', 0.15, 500); },
   coin() { this.tone(1320, 0.09, 'sine', 0.16); setTimeout(() => this.tone(1760, 0.14, 'sine', 0.14), 45); },
@@ -283,8 +285,12 @@ function iconSprite(letter, color) {
 
 /* ---------------- renderer / scene ---------------- */
 // sasta material: phone par kaafi tez
-function stdMat(p) { const { roughness, metalness, ...rest } = p || {}; return new THREE.MeshLambertMaterial(rest); }
 const PHONE = navigator.maxTouchPoints > 0;
+function stdMat(p) {
+  const { roughness, metalness, envMapIntensity, ...rest } = p || {};
+  if (PHONE) { delete rest.bumpMap; delete rest.bumpScale; }
+  return new THREE.MeshLambertMaterial(rest);
+}
 const canvas = $('game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !PHONE, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
@@ -377,8 +383,77 @@ function cyl(rt, rb, h, mat, x, y, z, seg) {
   m.position.set(x || 0, y || 0, z || 0); m.receiveShadow = true;
   return m;
 }
+/* ---------------- performance: mesh merging + object pools ---------------- */
+// Ek hi material wale hisson ko ek mesh mein jodta hai (draw calls kam). Joint groups waise hi rehte hain.
+function mergeGeos(list) {
+  const out = new THREE.BufferGeometry(), index = [];
+  let base = 0;
+  list.forEach((g) => {
+    const ix = g.index.array;
+    for (let i = 0; i < ix.length; i++) index.push(ix[i] + base);
+    base += g.attributes.position.count;
+  });
+  ['position', 'normal', 'uv'].forEach((name) => {
+    const size = list[0].attributes[name].itemSize;
+    const arr = new Float32Array(base * size);
+    let off = 0;
+    list.forEach((g) => { arr.set(g.attributes[name].array, off); off += g.attributes[name].array.length; });
+    out.setAttribute(name, new THREE.BufferAttribute(arr, size));
+  });
+  out.setIndex(index);
+  return out;
+}
+function bake(node) {
+  node.children.forEach((c) => { if (!c.isMesh && !c.isSprite) bake(c); });
+  const buckets = new Map();
+  node.children.forEach((m) => {
+    if (!m.isMesh || m.isInstancedMesh || Array.isArray(m.material) || m.name || m.children.length || !m.geometry.index) return;
+    const key = m.material.uuid + m.castShadow + m.receiveShadow;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(m);
+  });
+  buckets.forEach((meshes) => {
+    if (meshes.length < 2) return;
+    const geos = meshes.map((m) => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); });
+    const merged = new THREE.Mesh(mergeGeos(geos), meshes[0].material);
+    merged.castShadow = meshes[0].castShadow; merged.receiveShadow = meshes[0].receiveShadow;
+    geos.forEach((g) => g.dispose());
+    meshes.forEach((m) => node.remove(m));
+    node.add(merged);
+  });
+  return node;
+}
+// Har model ek hi baar banta hai; khel ke dauraan wahi dobara use hota hai.
+const templates = new Map(), pools = new Map();
+function template(key, make) {
+  let t = templates.get(key);
+  if (!t) {
+    t = bake(make());
+    t.traverse((o) => { if (o.isMesh && !o.name) { o.updateMatrix(); o.matrixAutoUpdate = false; } });
+    templates.set(key, t);
+  }
+  return t;
+}
+function acquire(key, make) {
+  const free = pools.get(key);
+  if (free && free.length) return free.pop();
+  const o = template(key, make).clone();
+  o.userData.poolKey = key;
+  return o;
+}
+function release(o) {
+  scene.remove(o);
+  const key = o.userData.poolKey;
+  if (key === undefined) return;
+  if (!pools.has(key)) pools.set(key, []);
+  const free = pools.get(key);
+  if (!free.includes(o)) free.push(o);
+}
+const sharedMats = new Map();
+function shared(key, make) { let m = sharedMats.get(key); if (!m) { m = make(); sharedMats.set(key, m); } return m; }
+
 function glowSprite(color, scale, opacity) {
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color, transparent: true, opacity: opacity ?? 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const s = new THREE.Sprite(shared('glow' + color + '/' + opacity, () => new THREE.SpriteMaterial({ map: TEX.glow, color, transparent: true, opacity: opacity ?? 0.85, blending: THREE.AdditiveBlending, depthWrite: false })));
   s.scale.set(scale, scale, 1);
   return s;
 }
@@ -457,16 +532,15 @@ function buildSegment(index) {
       const wire = box(0.035, 0.035, SEG_LEN, MAT.darkSteel, lx, 6.22, 0, false);
       g.add(wire);
     });
-    const sigMat = stdMat({ color: 0x331111, emissive: 0xff2233, emissiveIntensity: 0.4 });
-    signalMats.push(sigMat);
+    const sigMat = shared('sigR', () => { const m = stdMat({ color: 0x331111, emissive: 0xff2233, emissiveIntensity: 0.4 }); signalMats[0] = m; return m; });
     g.add(box(0.42, 1.05, 0.3, MAT.darkSteel, 3.85, 3.1, gz - 2));
     const sig = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), sigMat);
     sig.position.set(3.85, 3.38, gz - 2.18); g.add(sig);
-    const sig2Mat = stdMat({ color: 0x113311, emissive: 0x22ff66, emissiveIntensity: 1.6 });
-    signalMats.push(sig2Mat);
+    const sig2Mat = shared('sigG', () => { const m = stdMat({ color: 0x113311, emissive: 0x22ff66, emissiveIntensity: 1.6 }); signalMats[1] = m; return m; });
     const sig2 = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), sig2Mat);
     sig2.position.set(3.85, 2.86, gz - 2.18); g.add(sig2);
   }
+  bake(g);
   g.position.z = index * SEG_LEN;
   scene.add(g);
   return g;
@@ -527,7 +601,7 @@ function buildRunner() {
     eb.position.set(s * 0.105, 0.17, 0.285); headG.add(eb);
     const brow = box(0.11, 0.025, 0.02, hair, s * 0.105, 0.27, 0.26, false); brow.rotation.z = s * -0.18; headG.add(brow);
     const cheek = new THREE.Mesh(cachedGeo('cheek', () => new THREE.CircleGeometry(0.045, 10)),
-      new THREE.MeshBasicMaterial({ color: 0xf08a6b, transparent: true, opacity: 0.75 }));
+      shared('cheekMat', () => new THREE.MeshBasicMaterial({ color: 0xf08a6b, transparent: true, opacity: 0.75 })));
     cheek.position.set(s * 0.17, 0.05, 0.235); headG.add(cheek);
   });
   const smile = new THREE.Mesh(cachedGeo('smile', () => new THREE.TorusGeometry(0.075, 0.016, 6, 12, Math.PI)), eyeB);
@@ -553,6 +627,7 @@ function buildRunner() {
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
   shadowBlob.rotation.x = -Math.PI / 2; shadowBlob.position.y = 0.02;
   runner.blob = shadowBlob; scene.add(shadowBlob);
+  bake(g);
   scene.add(g);
   applyOutfit();
 }
@@ -613,6 +688,7 @@ function buildOfficer() {
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.30, depthWrite: false }));
   blob.rotation.x = -Math.PI / 2; blob.position.y = 0.02;
   officer.blob = blob; scene.add(blob);
+  bake(g);
   scene.add(g);
 }
 function poseIdle(parts, t, isOfficer) {
@@ -654,10 +730,14 @@ function poseRun(parts, phase, amp, hipsY) {
 function buildTrain(length, livery) {
   const g = new THREE.Group();
   const W = 2.05, H = 3.05, baseY = 0.42;
-  const sideMat = MAT.trainSide.clone();
-  sideMat.map = TEX.trainSide.clone(); sideMat.map.needsUpdate = true;
-  sideMat.map.repeat.set(Math.max(1, Math.round(length / 11)), 1);
-  if (livery) sideMat.color.setHex(livery);
+  const rep = Math.max(1, Math.round(length / 11));
+  const sideMat = shared('side' + rep + '/' + livery, () => {
+    const m = MAT.trainSide.clone();
+    m.map = shared('sideTex' + rep, () => { const t = TEX.trainSide.clone(); t.needsUpdate = true; t.repeat.set(rep, 1); return t; });
+    if (m.bumpMap) m.bumpMap = m.map;
+    if (livery) m.color.setHex(livery);
+    return m;
+  });
   const bodyMats = [sideMat, sideMat, MAT.trainRoof, MAT.darkSteel, MAT.trainFront, MAT.trainFront];
   const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, length), bodyMats);
   body.position.y = baseY + H / 2; body.castShadow = true; body.receiveShadow = true; g.add(body);
@@ -684,7 +764,6 @@ function buildTrain(length, livery) {
     }));
   });
   // headlights: emissive lamps + glow + volumetric beams
-  const beams = [];
   [-0.62, 0.62].forEach((x) => {
     const lamp = cyl(0.17, 0.2, 0.14, MAT.lampOn, x, 1.05, -length / 2 - 0.52, 16);
     lamp.rotation.x = Math.PI / 2; g.add(lamp);
@@ -693,11 +772,11 @@ function buildTrain(length, livery) {
     const cone = new THREE.Mesh(new THREE.ConeGeometry(1.55, 15, 12, 1, true), MAT.beam);
     cone.rotation.x = Math.PI / 2; // apex at lamp (+z side), opening widening toward -z
     cone.position.set(x, 0.95, -length / 2 - 0.6 - 7.5);
-    g.add(cone); beams.push(cone);
+    g.add(cone);
   });
   const tail = glowSprite(0xff4455, 1.1, 0.8);
   tail.position.set(0, 1.05, length / 2 + 0.3); g.add(tail);
-  g.userData = { length, topY: baseY + H + 0.05, beams };
+  g.userData = { length, topY: baseY + H + 0.05 };
   return g;
 }
 
@@ -794,15 +873,15 @@ let nextSpawnZ = 55, nextPowerZ = 150;
 const coinGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.09, 16);
 
 let renderScale = 1; // auto-scaler multiplier (drops if FPS is low)
-function qualityFactor() { const q = save.settings.quality; return q === 'high' ? 1 : q === 'medium' ? 0.65 : 0.35; }
+function qualityFactor() { const q = save.settings.quality; return q === 'high' ? 1 : q === 'medium' ? 0.65 : q === 'low' ? 0.35 : PHONE ? 0.5 : 0.8; }
 function applyQuality() {
   const q = save.settings.quality; // 'auto' starts at medium and scales down if needed
   const dpr = window.devicePixelRatio || 1;
-  const cap = q === 'high' ? 1.75 : q === 'medium' ? 1.3 : 1;
+  const cap = q === 'high' ? 1.75 : q === 'medium' ? 1.3 : q === 'low' ? 1 : PHONE ? 1.25 : 1.5;
   renderer.setPixelRatio(Math.max(0.55, Math.min(dpr, cap) * renderScale));
-  const shadows = q === 'high' || q === 'medium';
+  const shadows = q === 'high' || q === 'medium' || (q === 'auto' && !PHONE);
   headSpots.forEach((s) => { s.visible = q === 'high'; });
-  lampGlows.forEach((g) => { g.visible = q === 'high' || q === 'medium'; });
+  lampGlows.forEach((g) => { g.visible = q !== 'low'; });
   if (renderer.shadowMap.enabled !== shadows) {
     renderer.shadowMap.enabled = shadows;
     scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
@@ -822,94 +901,135 @@ function autoScale(dt) {
   if (fpsTimer < 2) return;
   const fps = fpsFrames / Math.max(0.001, fpsAcc);
   fpsAcc = 0; fpsFrames = 0; fpsTimer = 0;
-  if (fps < 45 && renderScale > 0.55) { renderScale = Math.max(0.55, renderScale - 0.15); applyQuality(); }
+  if (fps < 50 && renderScale > 0.65) { renderScale = Math.max(0.65, renderScale - 0.15); applyQuality(); }
 }
 
 /* ---------------- obstacle / pickup builders ---------------- */
-function addObstacle(o) { scene.add(o.group); obstacles.push(o); return o; }
-function makeBarrier(lane, z) {
+const SIGN_TEXT = ['METRO', 'CITY →', 'LINE 7', 'EXIT'];
+const TRAIN_LENGTHS = [24, 28, 32], LIVERIES = [0xffffff, 0xdbeafe, 0xffe4e6, 0xd1fae5];
+const RAMP_LEN = 5.5;
+function buildBarrierModel() {
   const g = new THREE.Group();
   for (let i = 0; i < 5; i++) g.add(box(0.36, 0.72, 0.1, i % 2 ? MAT.barrierDark : MAT.barrier, -0.72 + i * 0.36, 0.62, 0));
   [-0.85, 0.85].forEach((x) => g.add(box(0.1, 1.0, 0.1, MAT.steel, x, 0.5, 0)));
   g.add(box(1.9, 0.12, 0.14, MAT.steel, 0, 1.02, 0));
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), MAT.redLamp);
+  const lamp = new THREE.Mesh(cachedGeo('blamp', () => new THREE.SphereGeometry(0.09, 10, 8)), MAT.redLamp);
   lamp.position.set(0, 1.2, 0); g.add(lamp);
-  g.position.set(LANES[lane], 0, z);
-  return addObstacle({ group: g, type: 'barrier', lane, z0: z - 0.35, z1: z + 0.35, y0: 0, y1: 1.0, passed: false });
+  return g;
 }
-function makeSign(lane, z) {
+function buildSignModel(text) {
   const g = new THREE.Group();
   [-0.95, 0.95].forEach((x) => g.add(cyl(0.06, 0.06, 3.1, MAT.steel, x, 1.55, 0)));
-  const board = box(2.0, 1.15, 0.12, MAT.darkSteel, 0, 2.15, 0); g.add(board);
+  g.add(box(2.0, 1.15, 0.12, MAT.darkSteel, 0, 2.15, 0));
   const faceTex = makeTex(256, 144, (c) => {
     c.fillStyle = '#0e7490'; c.fillRect(0, 0, 256, 144);
     c.fillStyle = '#fff'; c.font = '900 44px Arial'; c.textAlign = 'center';
-    c.fillText(pick(['METRO', 'CITY →', 'LINE 7', 'EXIT']), 128, 66);
+    c.fillText(text, 128, 66);
     c.fillStyle = '#fbbf24'; c.font = '900 30px Arial'; c.fillText('▼ DUCK ▼', 128, 116);
   });
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.05), stdMat({ map: faceTex, emissive: 0xffffff, emissiveMap: faceTex, emissiveIntensity: 0.5, roughness: 0.4 }));
+  const face = new THREE.Mesh(cachedGeo('signface', () => new THREE.PlaneGeometry(1.9, 1.05)), stdMat({ map: faceTex, emissive: 0xffffff, emissiveMap: faceTex, emissiveIntensity: 0.5 }));
   face.position.set(0, 2.15, -0.075); face.rotation.y = Math.PI; g.add(face);
-  g.position.set(LANES[lane], 0, z);
-  return addObstacle({ group: g, type: 'sign', lane, z0: z - 0.3, z1: z + 0.3, y0: 1.25, y1: 2.75, passed: false });
+  return g;
 }
-function makeCones(lane, z) {
+function buildConesModel() {
   const g = new THREE.Group();
-  [-0.55, 0, 0.55].forEach((x) => {
-    const cone = cyl(0.05, 0.24, 0.72, MAT.cone, x, 0.36, rand(-0.15, 0.15), 14); g.add(cone);
-    g.add(cyl(0.145, 0.185, 0.18, MAT.coneWhite, x, 0.42, cone.position.z, 14));
-    g.add(box(0.5, 0.06, 0.5, MAT.cone, x, 0.03, cone.position.z));
+  [[-0.55, -0.1], [0, 0.13], [0.55, -0.04]].forEach(([x, z]) => {
+    g.add(cyl(0.05, 0.24, 0.72, MAT.cone, x, 0.36, z, 14));
+    g.add(cyl(0.145, 0.185, 0.18, MAT.coneWhite, x, 0.42, z, 14));
+    g.add(box(0.5, 0.06, 0.5, MAT.cone, x, 0.03, z));
   });
-  g.position.set(LANES[lane], 0, z);
-  return addObstacle({ group: g, type: 'cones', lane, z0: z - 0.4, z1: z + 0.4, y0: 0, y1: 0.72, passed: false });
+  return g;
 }
-function makeCrates(lane, z) {
+function buildCratesModel() {
   const g = new THREE.Group();
   const c1 = box(1.05, 1.05, 1.05, MAT.crate, -0.28, 0.53, 0, true); c1.rotation.y = 0.12; g.add(c1);
   const c2 = box(0.85, 0.85, 0.85, MAT.crate, 0.52, 0.43, 0.25); c2.rotation.y = -0.2; g.add(c2);
   const c3 = box(0.8, 0.8, 0.8, MAT.crate, 0.05, 1.42, -0.05); c3.rotation.y = 0.3; g.add(c3);
-  g.position.set(LANES[lane], 0, z);
-  return addObstacle({ group: g, type: 'crates', lane, z0: z - 0.65, z1: z + 0.65, y0: 0, y1: 1.85, passed: false, breakable: true });
+  return g;
 }
-function makeRamp(lane, z, topY) {
-  const len = 5.5;
-  const geo = new THREE.BoxGeometry(1.9, 0.18, len + 0.6);
-  const ramp = new THREE.Mesh(geo, MAT.steel);
-  ramp.castShadow = true; ramp.receiveShadow = true;
-  const angle = Math.atan2(topY, len);
-  ramp.rotation.x = -angle; // rises toward +z (the train)
-  ramp.position.set(LANES[lane], topY / 2, z + len / 2);
-  const g = new THREE.Group(); g.add(ramp);
+function buildRampModel(topY) {
+  const len = RAMP_LEN, angle = Math.atan2(topY, len);
+  const g = new THREE.Group();
+  const ramp = box(1.9, 0.18, len + 0.6, MAT.steel, 0, topY / 2, len / 2, true);
+  ramp.rotation.x = -angle; g.add(ramp); // rises toward +z (the train)
   [-0.8, 0.8].forEach((x) => {
-    const rail = box(0.08, 0.08, len, MAT.barrier, LANES[lane] + x, topY / 2 + 0.45, z + len / 2);
+    const rail = box(0.08, 0.08, len, MAT.barrier, x, topY / 2 + 0.45, len / 2);
     rail.rotation.x = -angle; g.add(rail);
   });
+  return g;
+}
+const getBarrier = () => acquire('barrier', buildBarrierModel);
+const getSign = (text) => acquire('sign' + text, () => buildSignModel(text));
+const getCones = () => acquire('cones', buildConesModel);
+const getCrates = () => acquire('crates', buildCratesModel);
+const getRamp = (topY) => acquire('ramp' + topY.toFixed(2), () => buildRampModel(topY));
+const getTrain = (len, livery) => {
+  const g = acquire('train' + len + '/' + livery, () => buildTrain(len, livery));
+  return g;
+};
+function place(g, lane, z) { g.position.set(LANES[lane], 0, z); return g; }
+function addObstacle(o) { scene.add(o.group); obstacles.push(o); return o; }
+function makeBarrier(lane, z) {
+  return addObstacle({ group: place(getBarrier(), lane, z), type: 'barrier', lane, z0: z - 0.35, z1: z + 0.35, y0: 0, y1: 1.0, passed: false });
+}
+function makeSign(lane, z) {
+  return addObstacle({ group: place(getSign(pick(SIGN_TEXT)), lane, z), type: 'sign', lane, z0: z - 0.3, z1: z + 0.3, y0: 1.25, y1: 2.75, passed: false });
+}
+function makeCones(lane, z) {
+  return addObstacle({ group: place(getCones(), lane, z), type: 'cones', lane, z0: z - 0.4, z1: z + 0.4, y0: 0, y1: 0.72, passed: false });
+}
+function makeCrates(lane, z) {
+  return addObstacle({ group: place(getCrates(), lane, z), type: 'crates', lane, z0: z - 0.65, z1: z + 0.65, y0: 0, y1: 1.85, passed: false, breakable: true });
+}
+function makeRamp(lane, z, topY) {
+  const g = place(getRamp(topY), lane, z);
   scene.add(g);
-  return { group: g, type: 'ramp', lane, z0: z, z1: z + len, topY, passed: true, decorative: true };
+  return { group: g, type: 'ramp', lane, z0: z, z1: z + RAMP_LEN, topY, passed: true, decorative: true };
 }
 function makeParkedTrain(lane, z, withRamp) {
-  const len = rand(24, 34);
-  const train = buildTrain(len, pick([0xffffff, 0xdbeafe, 0xffe4e6, 0xd1fae5]));
-  train.position.set(LANES[lane], 0, z + len / 2);
-  const o = addObstacle({ group: train, type: 'train', lane, z0: z, z1: z + len, y0: 0, y1: train.userData.topY, topY: train.userData.topY, passed: false });
-  if (withRamp) obstacles.push(makeRamp(lane, z - 5.5, train.userData.topY));
+  const len = pick(TRAIN_LENGTHS);
+  const train = place(getTrain(len, pick(LIVERIES)), lane, z + len / 2);
+  const topY = train.userData.topY;
+  const o = addObstacle({ group: train, type: 'train', lane, z0: z, z1: z + len, y0: 0, y1: topY, topY, passed: false });
+  if (withRamp) obstacles.push(makeRamp(lane, z - RAMP_LEN, topY));
   return o;
 }
 function makeOncomingTrain(lane, z) {
   const len = 30;
-  const train = buildTrain(len, 0xffffff);
-  train.position.set(LANES[lane], 0, z + len / 2);
-  const o = addObstacle({ group: train, type: 'oncoming', lane, z0: z, z1: z + len, y0: 0, y1: train.userData.topY, topY: train.userData.topY, passed: false, vel: -13, warned: false });
-  return o;
+  const train = place(getTrain(len, 0xffffff), lane, z + len / 2);
+  const topY = train.userData.topY;
+  return addObstacle({ group: train, type: 'oncoming', lane, z0: z, z1: z + len, y0: 0, y1: topY, topY, passed: false, vel: -13, warned: false });
+}
+
+/* coins: saare ek hi draw call mein (InstancedMesh) */
+const MAX_COINS = 320, coinFree = [], debrisFree = [];
+let coinMesh = null;
+function buildCoinMesh() {
+  coinMesh = new THREE.InstancedMesh(coinGeo, MAT.coin, MAX_COINS);
+  coinMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  coinMesh.frustumCulled = false; coinMesh.count = 0; scene.add(coinMesh);
+}
+function syncCoins() {
+  let n = 0;
+  for (const c of coinsArr) {
+    if (c.taken || n >= MAX_COINS) continue;
+    c.mesh.updateMatrix();
+    coinMesh.setMatrixAt(n++, c.mesh.matrix);
+  }
+  coinMesh.count = n;
+  coinMesh.instanceMatrix.needsUpdate = true;
 }
 function spawnCoins(lane, z, n, y, arc) {
   for (let i = 0; i < n; i++) {
-    const m = new THREE.Mesh(coinGeo, MAT.coin);
-    m.rotation.x = Math.PI / 2; m.castShadow = false;
+    const m = coinFree.pop() || new THREE.Object3D();
+    m.rotation.set(Math.PI / 2, 0, 0);
     const yy = (y || 0.85) + (arc ? Math.sin((i / Math.max(1, n - 1)) * Math.PI) * 1.15 : 0);
     m.position.set(LANES[lane], yy, z + i * 1.7);
-    scene.add(m);
     coinsArr.push({ mesh: m, lane, z: m.position.z, y: yy, taken: false, vx: 0, vy: 0, vz: 0 });
   }
+}
+function debrisPiece() {
+  return debrisFree.pop() || new THREE.Mesh(cachedGeo('unit', () => new THREE.BoxGeometry(1, 1, 1)), MAT.crate);
 }
 const POWER_TYPES = [
   { id: 'magnet', letter: 'M', color: '#db2777', name: 'Coin Magnet' },
@@ -917,20 +1037,45 @@ const POWER_TYPES = [
   { id: 'double', letter: '2×', color: '#d97706', name: '2× Score' },
   { id: 'sneakers', letter: 'J', color: '#059669', name: 'Super Sneakers' },
 ];
-function spawnPower(lane, z) {
-  const type = pick(POWER_TYPES);
+function buildPowerModel(type) {
   const g = new THREE.Group();
-  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10),
-    stdMat({ color: new THREE.Color(type.color), emissive: new THREE.Color(type.color), emissiveIntensity: 0.9, roughness: 0.2, metalness: 0.3, transparent: true, opacity: 0.92 }));
+  const orb = new THREE.Mesh(cachedGeo('orb', () => new THREE.SphereGeometry(0.42, 14, 10)),
+    stdMat({ color: new THREE.Color(type.color), emissive: new THREE.Color(type.color), emissiveIntensity: 0.9, transparent: true, opacity: 0.92 }));
   orb.castShadow = true; g.add(orb);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.05, 8, 18),
-    stdMat({ color: 0xfbbf24, emissive: 0xcc8800, emissiveIntensity: 0.7, metalness: 0.9, roughness: 0.25 }));
-  g.add(ring);
+  const ring = new THREE.Mesh(cachedGeo('ring', () => new THREE.TorusGeometry(0.58, 0.05, 8, 18)),
+    shared('ringMat', () => stdMat({ color: 0xfbbf24, emissive: 0xcc8800, emissiveIntensity: 0.7 })));
+  ring.name = 'ring'; g.add(ring);
   g.add(iconSprite(type.letter, type.color));
   g.add(glowSprite(new THREE.Color(type.color).getHex(), 2.4, 0.7));
-  g.position.set(LANES[lane], 1.15, z);
+  return g;
+}
+const getPower = (type) => acquire('power' + type.id, () => buildPowerModel(type));
+function spawnPower(lane, z) {
+  const type = pick(POWER_TYPES);
+  const g = getPower(type);
+  g.position.set(LANES[lane], 1.15, z); g.rotation.set(0, 0, 0);
   scene.add(g);
-  powers.push({ group: g, ring, type, lane, z, taken: false });
+  powers.push({ group: g, ring: g.getObjectByName('ring'), type, lane, z, taken: false });
+}
+// Khel shuru hone se pehle sab model bana kar GPU par daal do, taaki beech mein atke nahi.
+function prewarm() {
+  buildCoinMesh();
+  const items = [getBarrier(), getCones(), getCrates(), getRamp(buildTrain(24, 0xffffff).userData.topY), getTrain(30, 0xffffff)];
+  SIGN_TEXT.forEach((t) => items.push(getSign(t)));
+  TRAIN_LENGTHS.forEach((l) => LIVERIES.forEach((c) => items.push(getTrain(l, c))));
+  POWER_TYPES.forEach((t) => items.push(getPower(t)));
+  const piece = debrisPiece();
+  coinMesh.setMatrixAt(0, new THREE.Matrix4()); coinMesh.count = 1;
+  const all = [...items, piece];
+  all.forEach((o, i) => { o.position.set(0, 0, 20 + i); o.traverse((c) => { c.frustumCulled = false; }); scene.add(o); });
+  const wasRain = rain.visible; rain.visible = true;
+  camera.position.set(0, 4.7, -9.7); camera.lookAt(0, 1.4, 11);
+  renderer.compile(scene, camera);
+  renderer.render(scene, camera);
+  rain.visible = wasRain;
+  items.forEach((o) => { o.traverse((c) => { c.frustumCulled = true; }); release(o); });
+  scene.remove(piece); debrisFree.push(piece);
+  coinMesh.count = 0;
 }
 
 /* Spawn patterns — always leave a survivable path. */
@@ -991,15 +1136,15 @@ function ensureSpawns() {
 function cleanupEntities() {
   const behind = G.z - 26;
   obstacles = obstacles.filter((o) => {
-    if (o.z1 < behind) { scene.remove(o.group); return false; }
+    if (o.z1 < behind) { release(o.group); return false; }
     return true;
   });
   coinsArr = coinsArr.filter((c) => {
-    if (c.taken || c.mesh.position.z < behind) { scene.remove(c.mesh); return false; }
+    if (c.taken || c.mesh.position.z < behind) { coinFree.push(c.mesh); return false; }
     return true;
   });
   powers = powers.filter((p) => {
-    if (p.taken || p.z < behind) { scene.remove(p.group); return false; }
+    if (p.taken || p.z < behind) { release(p.group); return false; }
     return true;
   });
 }
@@ -1141,10 +1286,10 @@ function wirePanel() {
 
 /* ---------------- run flow ---------------- */
 function clearEntities() {
-  obstacles.forEach((o) => scene.remove(o.group));
-  coinsArr.forEach((c) => scene.remove(c.mesh));
-  powers.forEach((p) => scene.remove(p.group));
-  debris.forEach((d) => scene.remove(d.mesh));
+  obstacles.forEach((o) => release(o.group));
+  coinsArr.forEach((c) => coinFree.push(c.mesh));
+  powers.forEach((p) => release(p.group));
+  debris.forEach((d) => { scene.remove(d.mesh); debrisFree.push(d.mesh); });
   obstacles = []; coinsArr = []; powers = []; debris = [];
 }
 function resetRun() {
@@ -1429,7 +1574,9 @@ function update(dtRaw) {
           if (G.y < 1.45) {
             o.passed = true; scene.remove(o.group);
             for (let i = 0; i < 7; i++) {
-              const piece = box(rand(0.25, 0.5), rand(0.25, 0.5), rand(0.25, 0.5), MAT.crate, G.x + rand(-0.5, 0.5), rand(0.4, 1.4), G.z + rand(0, 0.6));
+              const piece = debrisPiece();
+              piece.scale.set(rand(0.25, 0.5), rand(0.25, 0.5), rand(0.25, 0.5)); piece.rotation.set(0, 0, 0);
+              piece.position.set(G.x + rand(-0.5, 0.5), rand(0.4, 1.4), G.z + rand(0, 0.6));
               scene.add(piece);
               debris.push({ mesh: piece, vx: rand(-3.4, 3.4), vy: rand(2.5, 5.5), vz: rand(2, 6), rot: rand(-7, 7), life: 1.1 });
             }
@@ -1464,7 +1611,7 @@ function update(dtRaw) {
         c.mesh.position.x += dx * dt * 7; c.mesh.position.y += dy * dt * 7; c.mesh.position.z += dzz * dt * 7;
       }
       if (dist2 < 1.15) {
-        c.taken = true; scene.remove(c.mesh);
+        c.taken = true;
         G.coins++; G.score += 10 * (G.double > 0 ? 2 : 1);
         burst(c.mesh.position.x, c.mesh.position.y, c.mesh.position.z, 8, 0xffd34d, 1.2, 2);
         AudioSys.coin();
@@ -1499,7 +1646,7 @@ function update(dtRaw) {
     d.mesh.position.x += d.vx * dtRaw; d.mesh.position.y += d.vy * dtRaw; d.mesh.position.z += d.vz * dtRaw;
     d.mesh.rotation.x += d.rot * dtRaw; d.mesh.rotation.y += d.rot * 0.7 * dtRaw;
     if (d.mesh.position.y < 0.2) { d.mesh.position.y = 0.2; d.vy *= -0.35; }
-    if (d.life <= 0) { scene.remove(d.mesh); return false; }
+    if (d.life <= 0) { scene.remove(d.mesh); debrisFree.push(d.mesh); return false; }
     return true;
   });
   // recycle environment, follow with sky/sun
@@ -1714,6 +1861,7 @@ async function boot() {
     ['Painting trains & city…', () => { buildTextures(); buildMaterials(); }],
     ['Laying tracks…', () => { for (let i = 0; i < SEG_COUNT; i++) segments.push(buildSegment(i)); }],
     ['Warming up Chhotu Veer…', () => { buildRunner(); buildOfficer(); }],
+    ['Taiyari ho rahi hai…', () => { applyQuality(); prewarm(); }],
     ['Tuning lights…', () => { applyDistrictTheme(0); applyQuality(); onResize(); wireButtons(); resetRun(); }],
   ];
   for (let i = 0; i < steps.length; i++) {
@@ -1732,6 +1880,7 @@ async function boot() {
     const dt = clamp((now - last) / 1000, 0.001, 0.05);
     last = now;
     if (G.state !== 'paused' && G.state !== 'ad') update(dt);
+    syncCoins();
     renderer.render(scene, camera);
   });
 }
