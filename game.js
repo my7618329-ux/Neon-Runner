@@ -282,8 +282,11 @@ function iconSprite(letter, color) {
 }
 
 /* ---------------- renderer / scene ---------------- */
+// sasta material: phone par kaafi tez
+function stdMat(p) { const { roughness, metalness, ...rest } = p || {}; return new THREE.MeshLambertMaterial(rest); }
+const PHONE = navigator.maxTouchPoints > 0;
 const canvas = $('game-canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !PHONE, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -334,7 +337,7 @@ const headSpots = [0].map(() => {
 
 let MAT = {};
 function buildMaterials() {
-  const std = (o) => new THREE.MeshStandardMaterial(o);
+  const std = (o) => stdMat(o);
   MAT = {
     ballast: std({ map: TEX.ballast, bumpMap: TEX.ballast, bumpScale: 0.6, roughness: 0.96, metalness: 0.02 }),
     concrete: std({ map: TEX.concrete, bumpMap: TEX.concrete, bumpScale: 0.25, roughness: 0.55, metalness: 0.05, envMapIntensity: 0.7 }),
@@ -454,12 +457,12 @@ function buildSegment(index) {
       const wire = box(0.035, 0.035, SEG_LEN, MAT.darkSteel, lx, 6.22, 0, false);
       g.add(wire);
     });
-    const sigMat = new THREE.MeshStandardMaterial({ color: 0x331111, emissive: 0xff2233, emissiveIntensity: 0.4 });
+    const sigMat = stdMat({ color: 0x331111, emissive: 0xff2233, emissiveIntensity: 0.4 });
     signalMats.push(sigMat);
     g.add(box(0.42, 1.05, 0.3, MAT.darkSteel, 3.85, 3.1, gz - 2));
     const sig = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), sigMat);
     sig.position.set(3.85, 3.38, gz - 2.18); g.add(sig);
-    const sig2Mat = new THREE.MeshStandardMaterial({ color: 0x113311, emissive: 0x22ff66, emissiveIntensity: 1.6 });
+    const sig2Mat = stdMat({ color: 0x113311, emissive: 0x22ff66, emissiveIntensity: 1.6 });
     signalMats.push(sig2Mat);
     const sig2 = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), sig2Mat);
     sig2.position.set(3.85, 2.86, gz - 2.18); g.add(sig2);
@@ -490,12 +493,12 @@ function limb(matTop, matBot, matEnd, upperLen, lowerLen, r) {
 function buildRunner() {
   // Chhotu Veer — original small, strong, cheerful desi kid hero.
   const g = runner.group;
-  const skin = new THREE.MeshStandardMaterial({ color: 0xc97e4e, roughness: 0.62 });
-  runner.mats.jacket = new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.6 });   // teal kurta top
-  runner.mats.cap = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55 });     // headband
-  runner.mats.shoes = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.7 });    // sandals
-  runner.mats.pants = new THREE.MeshStandardMaterial({ color: 0x7f1d2d, roughness: 0.75 });   // maroon bottom
-  const hair = new THREE.MeshStandardMaterial({ color: 0x1c1410, roughness: 0.85 });
+  const skin = stdMat({ color: 0xc97e4e, roughness: 0.62 });
+  runner.mats.jacket = stdMat({ color: 0x0d9488, roughness: 0.6 });   // teal kurta top
+  runner.mats.cap = stdMat({ color: 0xdc2626, roughness: 0.55 });     // headband
+  runner.mats.shoes = stdMat({ color: 0x92400e, roughness: 0.7 });    // sandals
+  runner.mats.pants = stdMat({ color: 0x7f1d2d, roughness: 0.75 });   // maroon bottom
+  const hair = stdMat({ color: 0x1c1410, roughness: 0.85 });
   const hips = new THREE.Group(); hips.position.y = 0.86; g.add(hips); runner.parts.hips = hips;
   // maroon dhoti-style bottom (flared cone-ish cylinder)
   const bottom = cyl(0.30, 0.42, 0.42, runner.mats.pants, 0, -0.12, 0, 12); hips.add(bottom);
@@ -515,8 +518,8 @@ function buildRunner() {
   const band = cyl(0.285, 0.285, 0.11, runner.mats.cap, 0, 0.30, 0, 16); band.scale.z = 0.94; headG.add(band);
   headG.add(box(0.10, 0.20, 0.04, runner.mats.cap, -0.29, 0.18, -0.05));
   // big expressive eyes + brows + smile + cheeks
-  const eyeW = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
-  const eyeB = new THREE.MeshStandardMaterial({ color: 0x14100c, roughness: 0.25 });
+  const eyeW = stdMat({ color: 0xffffff, roughness: 0.25 });
+  const eyeB = stdMat({ color: 0x14100c, roughness: 0.25 });
   [-1, 1].forEach((s) => {
     const ew = new THREE.Mesh(cachedGeo('eye', () => new THREE.SphereGeometry(0.062, 10, 8)), eyeW);
     ew.position.set(s * 0.105, 0.17, 0.235); ew.scale.z = 0.55; headG.add(ew);
@@ -564,10 +567,10 @@ function applyOutfit() {
 function buildOfficer() {
   // Generic original police officer: khaki shirt, navy trousers, cap, moustache, belt. No insignia.
   const g = officer.group;
-  const skin = new THREE.MeshStandardMaterial({ color: 0xa86a3f, roughness: 0.65 });
-  const khaki = new THREE.MeshStandardMaterial({ color: 0xb8a06a, roughness: 0.75 });
-  const navy = new THREE.MeshStandardMaterial({ color: 0x1e2a4a, roughness: 0.8 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1c1410, roughness: 0.85 });
+  const skin = stdMat({ color: 0xa86a3f, roughness: 0.65 });
+  const khaki = stdMat({ color: 0xb8a06a, roughness: 0.75 });
+  const navy = stdMat({ color: 0x1e2a4a, roughness: 0.8 });
+  const dark = stdMat({ color: 0x1c1410, roughness: 0.85 });
   const hips = new THREE.Group(); hips.position.y = 1.02; g.add(hips); officer.parts.hips = hips;
   const torso = new THREE.Group(); torso.position.y = 0.06; hips.add(torso); officer.parts.torso = torso;
   const chest = cyl(0.27, 0.33, 0.66, khaki, 0, 0.36, 0, 12); chest.scale.z = 0.75; torso.add(chest);
@@ -582,7 +585,7 @@ function buildOfficer() {
   const capTop = cyl(0.20, 0.25, 0.17, navy, 0, 0.36, 0, 14); headG.add(capTop);
   headG.add(box(0.34, 0.04, 0.30, navy, 0, 0.28, 0.28));                          // cap brim
   headG.add(cyl(0.255, 0.255, 0.06, MAT.redLamp, 0, 0.29, 0, 14));                // cap band
-  const eyeB = new THREE.MeshStandardMaterial({ color: 0x14100c, roughness: 0.3 });
+  const eyeB = stdMat({ color: 0x14100c, roughness: 0.3 });
   [-1, 1].forEach((s) => {
     const eb = new THREE.Mesh(cachedGeo('oeye', () => new THREE.SphereGeometry(0.028, 8, 6)), eyeB);
     eb.position.set(s * 0.085, 0.17, 0.215); headG.add(eb);
@@ -791,13 +794,15 @@ let nextSpawnZ = 55, nextPowerZ = 150;
 const coinGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.09, 16);
 
 let renderScale = 1; // auto-scaler multiplier (drops if FPS is low)
-function qualityFactor() { const q = save.settings.quality; return q === 'low' ? 0.35 : q === 'high' ? 1 : 0.65; }
+function qualityFactor() { const q = save.settings.quality; return q === 'high' ? 1 : q === 'medium' ? 0.65 : 0.35; }
 function applyQuality() {
   const q = save.settings.quality; // 'auto' starts at medium and scales down if needed
   const dpr = window.devicePixelRatio || 1;
-  const cap = q === 'low' ? 1 : q === 'high' ? 1.75 : 1.3;
+  const cap = q === 'high' ? 1.75 : q === 'medium' ? 1.3 : 1;
   renderer.setPixelRatio(Math.max(0.55, Math.min(dpr, cap) * renderScale));
-  const shadows = q !== 'low' && renderScale > 0.62;
+  const shadows = q === 'high' || q === 'medium';
+  headSpots.forEach((s) => { s.visible = q === 'high'; });
+  lampGlows.forEach((g) => { g.visible = q === 'high' || q === 'medium'; });
   if (renderer.shadowMap.enabled !== shadows) {
     renderer.shadowMap.enabled = shadows;
     scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
@@ -818,7 +823,6 @@ function autoScale(dt) {
   const fps = fpsFrames / Math.max(0.001, fpsAcc);
   fpsAcc = 0; fpsFrames = 0; fpsTimer = 0;
   if (fps < 45 && renderScale > 0.55) { renderScale = Math.max(0.55, renderScale - 0.15); applyQuality(); }
-  else if (fps > 58 && renderScale < 1) { renderScale = Math.min(1, renderScale + 0.1); applyQuality(); }
 }
 
 /* ---------------- obstacle / pickup builders ---------------- */
@@ -843,7 +847,7 @@ function makeSign(lane, z) {
     c.fillText(pick(['METRO', 'CITY →', 'LINE 7', 'EXIT']), 128, 66);
     c.fillStyle = '#fbbf24'; c.font = '900 30px Arial'; c.fillText('▼ DUCK ▼', 128, 116);
   });
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.05), new THREE.MeshStandardMaterial({ map: faceTex, emissive: 0xffffff, emissiveMap: faceTex, emissiveIntensity: 0.5, roughness: 0.4 }));
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.05), stdMat({ map: faceTex, emissive: 0xffffff, emissiveMap: faceTex, emissiveIntensity: 0.5, roughness: 0.4 }));
   face.position.set(0, 2.15, -0.075); face.rotation.y = Math.PI; g.add(face);
   g.position.set(LANES[lane], 0, z);
   return addObstacle({ group: g, type: 'sign', lane, z0: z - 0.3, z1: z + 0.3, y0: 1.25, y1: 2.75, passed: false });
@@ -917,10 +921,10 @@ function spawnPower(lane, z) {
   const type = pick(POWER_TYPES);
   const g = new THREE.Group();
   const orb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10),
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(type.color), emissive: new THREE.Color(type.color), emissiveIntensity: 0.9, roughness: 0.2, metalness: 0.3, transparent: true, opacity: 0.92 }));
+    stdMat({ color: new THREE.Color(type.color), emissive: new THREE.Color(type.color), emissiveIntensity: 0.9, roughness: 0.2, metalness: 0.3, transparent: true, opacity: 0.92 }));
   orb.castShadow = true; g.add(orb);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.05, 8, 18),
-    new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xcc8800, emissiveIntensity: 0.7, metalness: 0.9, roughness: 0.25 }));
+    stdMat({ color: 0xfbbf24, emissive: 0xcc8800, emissiveIntensity: 0.7, metalness: 0.9, roughness: 0.25 }));
   g.add(ring);
   g.add(iconSprite(type.letter, type.color));
   g.add(glowSprite(new THREE.Color(type.color).getHex(), 2.4, 0.7));
@@ -1274,11 +1278,11 @@ function crash() {
 function queueAction(fn) { G.buffered = fn; G.bufferedAt = performance.now(); }
 function moveLane(dir) {
   if (G.state !== 'playing') return;
-  const nl = clamp(G.lane + dir, 0, 2);
+  const nl = clamp(G.lane - dir, 0, 2); // screen ka right = -x
   if (nl !== G.lane) { G.lane = nl; AudioSys.lane(); if (G.hintStep === 0) { G.hintStep = 1; showHint(); } }
 }
 function doJump() {
-  G.vy = G.sneakers > 0 ? 12.6 : 9.6;
+  G.vy = G.sneakers > 0 ? 13.4 : 11.2;
   G.grounded = false; G.sliding = 0;
   save.stats.jumps++; AudioSys.jump();
   burst(G.x, G.y + 0.1, G.z, 8, 0xcfd8e3, 1.1, 1.2);
@@ -1320,7 +1324,7 @@ document.addEventListener('pointermove', (e) => {
   if (Math.max(Math.abs(dx), Math.abs(dy)) < 22) return;
   if (Math.abs(dx) > Math.abs(dy)) moveLane(dx > 0 ? 1 : -1);
   else if (dy < 0) jump(); else slide();
-  swipeStart = { x: e.clientX, y: e.clientY };
+  swipeStart = null; // ek swipe = ek move
 });
 document.addEventListener('pointerup', () => { swipeStart = null; });
 document.addEventListener('pointercancel', () => { swipeStart = null; });
