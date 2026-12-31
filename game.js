@@ -1,6 +1,7 @@
 // Neon Metro Runner — an original 3D endless runner.
 // All art is procedural (canvas textures + geometry). No copied assets.
 import * as THREE from 'three';
+import { createWorld, PLACES, SEGS_PER_PLACE, TRAIN_TOP } from './world.js';
 
 /* ---------------- persistence (Poki-safe: incognito may block storage) ---------------- */
 const SAVE_KEY = 'neon-metro-runner-v1';
@@ -464,86 +465,30 @@ const SEG_LEN = 40, SEG_COUNT = 7;
 const segments = [];
 const lampGlows = [];
 const signalMats = [];
-function buildSegment(index) {
-  const g = new THREE.Group();
-  // track bed + platforms
-  const bed = new THREE.Mesh(new THREE.PlaneGeometry(11.5, SEG_LEN), MAT.ballast);
-  bed.rotation.x = -Math.PI / 2; bed.position.y = -0.06; bed.receiveShadow = true; g.add(bed);
-  [-1, 1].forEach((side) => {
-    const plat = box(2.6, 0.55, SEG_LEN, MAT.concrete, side * 5.6, 0.22, 0);
-    g.add(plat);
-    const edge = box(0.34, 0.06, SEG_LEN, MAT.barrier, side * 4.45, 0.53, 0, false);
-    g.add(edge);
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(SEG_LEN, 6.4), MAT.wall);
-    wall.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-    wall.position.set(side * 7.1, 3.2, 0); wall.receiveShadow = true; g.add(wall);
-    const coping = box(0.5, 0.35, SEG_LEN, MAT.steel, side * 7.1, 6.55, 0);
-    g.add(coping);
-    // pillars + lamps
-    [-14, 6].forEach((z) => {
-      g.add(box(0.55, 6.4, 0.55, MAT.concrete, side * 6.75, 3.2, z));
-    });
-    const lampZ = index % 2 ? -6 : 14;
-    const pole = cyl(0.06, 0.08, 4.6, MAT.darkSteel, side * 4.9, 2.8, lampZ);
-    g.add(pole);
-    const arm = box(1.1, 0.09, 0.09, MAT.darkSteel, side * 4.45, 5.05, lampZ);
-    g.add(arm);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), MAT.lampOn);
-    bulb.position.set(side * 3.95, 4.95, lampZ); g.add(bulb);
-    const glow = glowSprite(0xffe6b0, 3.2, 0.5);
-    glow.position.copy(bulb.position); g.add(glow); lampGlows.push(glow);
-    // buildings behind the wall
-    for (let i = 0; i < 2; i++) {
-      const bh = rand(11, 24);
-      const b = box(rand(6, 9), bh, rand(6, 9), MAT.building, side * rand(12.5, 16), bh / 2, -14 + i * 24 + rand(-4, 4), false);
-      b.material = MAT.building; g.add(b);
-    }
-    // puddles (wet reflections)
-    for (let i = 0; i < 2; i++) {
-      const p = new THREE.Mesh(new THREE.CircleGeometry(rand(0.7, 1.5), 12), MAT.puddle);
-      p.rotation.x = -Math.PI / 2;
-      p.position.set(side * rand(3.4, 5.2), 0.015, rand(-18, 18));
-      p.scale.y = rand(1.4, 2.4); p.receiveShadow = true; g.add(p);
-    }
-  });
-  // rails + sleepers for 3 tracks
-  const sleeperGeo = new THREE.BoxGeometry(2.1, 0.11, 0.42);
-  const sleepers = new THREE.InstancedMesh(sleeperGeo, MAT.sleeper, 3 * 26);
-  const dummy = new THREE.Object3D(); let si = 0;
-  LANES.forEach((lx) => {
-    [-0.72, 0.72].forEach((off) => {
-      const rail = box(0.11, 0.17, SEG_LEN, MAT.rail, lx + off, 0.13, 0, false);
-      rail.receiveShadow = true; g.add(rail);
-    });
-    for (let i = 0; i < 26; i++) {
-      dummy.position.set(lx, 0.03, -SEG_LEN / 2 + 0.8 + i * (SEG_LEN / 26));
-      dummy.rotation.set(0, rand(-0.012, 0.012), 0); dummy.updateMatrix();
-      sleepers.setMatrixAt(si++, dummy.matrix);
-    }
-  });
-  sleepers.receiveShadow = true; g.add(sleepers);
-  // overhead gantry + wires + signal
-  if (index % 2 === 0) {
-    const gz = 10;
-    [-6.4, 6.4].forEach((x) => g.add(cyl(0.14, 0.18, 7.4, MAT.steel, x, 3.7, gz)));
-    g.add(box(13.4, 0.32, 0.32, MAT.steel, 0, 7.25, gz));
-    LANES.forEach((lx) => {
-      g.add(box(0.05, 0.9, 0.05, MAT.darkSteel, lx, 6.7, gz, false));
-      const wire = box(0.035, 0.035, SEG_LEN, MAT.darkSteel, lx, 6.22, 0, false);
-      g.add(wire);
-    });
-    const sigMat = shared('sigR', () => { const m = stdMat({ color: 0x331111, emissive: 0xff2233, emissiveIntensity: 0.4 }); signalMats[0] = m; return m; });
-    g.add(box(0.42, 1.05, 0.3, MAT.darkSteel, 3.85, 3.1, gz - 2));
-    const sig = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), sigMat);
-    sig.position.set(3.85, 3.38, gz - 2.18); g.add(sig);
-    const sig2Mat = shared('sigG', () => { const m = stdMat({ color: 0x113311, emissive: 0x22ff66, emissiveIntensity: 1.6 }); signalMats[1] = m; return m; });
-    const sig2 = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), sig2Mat);
-    sig2.position.set(3.85, 2.86, gz - 2.18); g.add(sig2);
+let world = null;
+const placeOfSeg = (k) => Math.floor(Math.max(0, k) / SEGS_PER_PLACE) % PLACES.length;
+const placeAt = (z) => placeOfSeg(Math.round(z / SEG_LEN));
+function segmentFor(k) {
+  const place = placeOfSeg(k), v = Math.abs(k) % 2, entrance = k > 0 && k % SEGS_PER_PLACE === 0;
+  const s = acquire('seg' + place + '.' + v + (entrance ? 'e' : ''), () => world.buildSegment(place, v, entrance));
+  s.position.set(0, 0, k * SEG_LEN);
+  s.userData.k = k;
+  scene.add(s);
+  return s;
+}
+function layTrack() {
+  segments.forEach((s) => release(s));
+  segments.length = 0;
+  for (let i = 0; i < SEG_COUNT; i++) segments.push(segmentFor(i));
+}
+function recycleTrack() {
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i];
+    if (s.position.z + SEG_LEN / 2 >= G.z - 34) continue;
+    const k = s.userData.k + SEG_COUNT;
+    release(s);
+    segments[i] = segmentFor(k);
   }
-  bake(g);
-  g.position.z = index * SEG_LEN;
-  scene.add(g);
-  return g;
 }
 
 /* ---------------- runner character ---------------- */
@@ -822,7 +767,7 @@ function updateRain(dt, centerZ) {
   const n = Math.floor(R_COUNT * rainAmount * qualityFactor());
   rGeo.setDrawRange(0, n);
   for (let i = 0; i < n; i++) {
-    rPos[i * 3 + 1] -= 26 * dt; rPos[i * 3] += 3.5 * dt;
+    rPos[i * 3 + 1] -= (PLACES[currentPlace] && PLACES[currentPlace].snow ? 5 : 26) * dt; rPos[i * 3] += 3.5 * dt;
     if (rPos[i * 3 + 1] < 0) { rPos[i * 3 + 1] = 26; rPos[i * 3] = rand(-22, 22); rPos[i * 3 + 2] = centerZ + rand(-15, 70); }
   }
   rGeo.attributes.position.needsUpdate = true;
@@ -837,14 +782,26 @@ const DISTRICTS = [
   { name: 'Neon Night', goal: 1000, sky: 0x050818, horizon: 0x1d2a5e, fog: 0x141c3d, sun: 0x9db8ff, sunI: 0.55, hemi: 0.42, lamp: 1.25, rain: 0.35, fogNear: 34, fogFar: 135 },
 ];
 const themeTarget = { sky: new THREE.Color(), horizon: new THREE.Color(), fog: new THREE.Color(), sun: new THREE.Color(), sunI: 2, hemi: 0.85, lamp: 0.5, rain: 0 };
-function applyDistrictTheme(idx) {
-  const d = DISTRICTS[idx % DISTRICTS.length];
-  themeTarget.sky.setHex(d.sky); themeTarget.horizon.setHex(d.horizon);
-  themeTarget.fog.setHex(d.fog); themeTarget.sun.setHex(d.sun);
-  themeTarget.sunI = d.sunI; themeTarget.hemi = d.hemi; themeTarget.lamp = d.lamp; themeTarget.rain = d.rain;
-  scene.fog.near = d.fogNear; scene.fog.far = d.fogFar;
+const DIM = [1, 1, 0.82, 0.8, 0.55];
+let currentPlace = -1;
+function applyPlace(i) {
+  currentPlace = i;
+  const p = PLACES[i], d = DISTRICTS[G.district % DISTRICTS.length], dim = DIM[G.district % DIM.length];
+  themeTarget.sky.setHex(p.sky).multiplyScalar(dim); themeTarget.horizon.setHex(p.horizon).multiplyScalar(dim);
+  themeTarget.fog.setHex(p.fog).multiplyScalar(dim); themeTarget.sun.setHex(p.sun);
+  themeTarget.sunI = p.sunI * dim; themeTarget.hemi = p.hemi * (0.5 + 0.5 * dim); themeTarget.lamp = d.lamp;
+  themeTarget.rain = p.snow ? 0.8 : p.dry ? 0 : d.rain;
+  scene.fog.near = p.fogNear; scene.fog.far = p.fogFar;
+  rain.material.color.setHex(p.snow ? 0xffffff : 0xaed6f5);
+  rain.material.size = p.snow ? 0.2 : 0.09;
 }
+function applyDistrictTheme() { applyPlace(placeAt(G.z + 40)); }
 function updateTheme(dt) {
+  const here = placeAt(G.z + 30);
+  if (here !== currentPlace) {
+    applyPlace(here);
+    if (G.state === 'playing' && G.z > 40) banner(PLACES[here].name, 1600);
+  }
   const t = clamp(dt * 0.55, 0, 1);
   skyUniforms.top.value.lerp(themeTarget.sky, t);
   skyUniforms.horizon.value.lerp(themeTarget.horizon, t);
@@ -864,7 +821,7 @@ const G = {
   lane: 1, x: 0, y: 0, vy: 0, z: 0, speed: 0, baseSpeed: 11,
   sliding: 0, grounded: true, runPhase: 0, squash: 0, lean: 0,
   score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
-  magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0,
+  magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0,
   revived: false, shake: 0, slowmo: 0, menuAngle: 0, intro: 0, chase: 0, catchT: 0, officerPhase: 0, buffered: null, bufferedAt: 0,
   nearMissChain: 0, hintStep: 0, runTime: 0,
 };
@@ -881,7 +838,7 @@ function applyQuality() {
   renderer.setPixelRatio(Math.max(0.55, Math.min(dpr, cap) * renderScale));
   const shadows = q === 'high' || q === 'medium' || (q === 'auto' && !PHONE);
   headSpots.forEach((s) => { s.visible = q === 'high'; });
-  lampGlows.forEach((g) => { g.visible = q !== 'low'; });
+  lampGlows.forEach((g) => { g.material.visible = q !== 'low'; });
   if (renderer.shadowMap.enabled !== shadows) {
     renderer.shadowMap.enabled = shadows;
     scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
@@ -905,8 +862,7 @@ function autoScale(dt) {
 }
 
 /* ---------------- obstacle / pickup builders ---------------- */
-const SIGN_TEXT = ['METRO', 'CITY →', 'LINE 7', 'EXIT'];
-const TRAIN_LENGTHS = [24, 28, 32], LIVERIES = [0xffffff, 0xdbeafe, 0xffe4e6, 0xd1fae5];
+const TRAIN_LENGTHS = [24, 28, 32], LIVERIES = [0, 1, 2, 3];
 const RAMP_LEN = 5.5;
 function buildBarrierModel() {
   const g = new THREE.Group();
@@ -915,20 +871,6 @@ function buildBarrierModel() {
   g.add(box(1.9, 0.12, 0.14, MAT.steel, 0, 1.02, 0));
   const lamp = new THREE.Mesh(cachedGeo('blamp', () => new THREE.SphereGeometry(0.09, 10, 8)), MAT.redLamp);
   lamp.position.set(0, 1.2, 0); g.add(lamp);
-  return g;
-}
-function buildSignModel(text) {
-  const g = new THREE.Group();
-  [-0.95, 0.95].forEach((x) => g.add(cyl(0.06, 0.06, 3.1, MAT.steel, x, 1.55, 0)));
-  g.add(box(2.0, 1.15, 0.12, MAT.darkSteel, 0, 2.15, 0));
-  const faceTex = makeTex(256, 144, (c) => {
-    c.fillStyle = '#0e7490'; c.fillRect(0, 0, 256, 144);
-    c.fillStyle = '#fff'; c.font = '900 44px Arial'; c.textAlign = 'center';
-    c.fillText(text, 128, 66);
-    c.fillStyle = '#fbbf24'; c.font = '900 30px Arial'; c.fillText('▼ DUCK ▼', 128, 116);
-  });
-  const face = new THREE.Mesh(cachedGeo('signface', () => new THREE.PlaneGeometry(1.9, 1.05)), stdMat({ map: faceTex, emissive: 0xffffff, emissiveMap: faceTex, emissiveIntensity: 0.5 }));
-  face.position.set(0, 2.15, -0.075); face.rotation.y = Math.PI; g.add(face);
   return g;
 }
 function buildConesModel() {
@@ -959,21 +901,21 @@ function buildRampModel(topY) {
   return g;
 }
 const getBarrier = () => acquire('barrier', buildBarrierModel);
-const getSign = (text) => acquire('sign' + text, () => buildSignModel(text));
+const getSign = (i) => acquire('sign' + i, () => world.buildSign(i));
 const getCones = () => acquire('cones', buildConesModel);
 const getCrates = () => acquire('crates', buildCratesModel);
 const getRamp = (topY) => acquire('ramp' + topY.toFixed(2), () => buildRampModel(topY));
 const getTrain = (len, livery) => {
-  const g = acquire('train' + len + '/' + livery, () => buildTrain(len, livery));
+  const g = acquire('train' + len + '/' + livery, () => world.buildTrain(len, livery));
   return g;
 };
-function place(g, lane, z) { g.position.set(LANES[lane], 0, z); return g; }
+function place(g, lane, z) { g.position.set(LANES[lane], 0, z); g.rotation.set(0, 0, 0); return g; }
 function addObstacle(o) { scene.add(o.group); obstacles.push(o); return o; }
 function makeBarrier(lane, z) {
   return addObstacle({ group: place(getBarrier(), lane, z), type: 'barrier', lane, z0: z - 0.35, z1: z + 0.35, y0: 0, y1: 1.0, passed: false });
 }
 function makeSign(lane, z) {
-  return addObstacle({ group: place(getSign(pick(SIGN_TEXT)), lane, z), type: 'sign', lane, z0: z - 0.3, z1: z + 0.3, y0: 1.25, y1: 2.75, passed: false });
+  return addObstacle({ group: place(getSign(Math.floor(rand(0, world.SIGN_COUNT))), lane, z), type: 'sign', lane, z0: z - 0.3, z1: z + 0.3, y0: 1.25, y1: 2.75, passed: false });
 }
 function makeCones(lane, z) {
   return addObstacle({ group: place(getCones(), lane, z), type: 'cones', lane, z0: z - 0.4, z1: z + 0.4, y0: 0, y1: 0.72, passed: false });
@@ -996,13 +938,13 @@ function makeParkedTrain(lane, z, withRamp) {
 }
 function makeOncomingTrain(lane, z) {
   const len = 30;
-  const train = place(getTrain(len, 0xffffff), lane, z + len / 2);
+  const train = place(getTrain(len, 0), lane, z + len / 2);
   const topY = train.userData.topY;
   return addObstacle({ group: train, type: 'oncoming', lane, z0: z, z1: z + len, y0: 0, y1: topY, topY, passed: false, vel: -13, warned: false });
 }
 
 /* coins: saare ek hi draw call mein (InstancedMesh) */
-const MAX_COINS = 320, coinFree = [], debrisFree = [];
+const MAX_COINS = 420, coinFree = [], debrisFree = [];
 let coinMesh = null;
 function buildCoinMesh() {
   coinMesh = new THREE.InstancedMesh(coinGeo, MAT.coin, MAX_COINS);
@@ -1032,36 +974,68 @@ function debrisPiece() {
   return debrisFree.pop() || new THREE.Mesh(cachedGeo('unit', () => new THREE.BoxGeometry(1, 1, 1)), MAT.crate);
 }
 const POWER_TYPES = [
-  { id: 'magnet', letter: 'M', color: '#db2777', name: 'Coin Magnet' },
-  { id: 'shield', letter: 'S', color: '#0284c7', name: 'Shield' },
-  { id: 'double', letter: '2×', color: '#d97706', name: '2× Score' },
-  { id: 'sneakers', letter: 'J', color: '#059669', name: 'Super Sneakers' },
+  { id: 'magnet', color: '#db2777', name: 'Coin Magnet', weight: 15 },
+  { id: 'shield', color: '#0284c7', name: 'Shield', weight: 13 },
+  { id: 'double', color: '#d97706', name: '2× Score', weight: 14 },
+  { id: 'sneakers', color: '#059669', name: 'Super Sneakers', weight: 14 },
+  { id: 'jet', color: '#ef4444', name: 'Jetpack', weight: 14 },
+  { id: 'star', color: '#facc15', name: 'Star', weight: 18 },
+  { id: 'box', color: '#8b5cf6', name: 'Mystery Box', weight: 12 },
 ];
-function buildPowerModel(type) {
-  const g = new THREE.Group();
-  const orb = new THREE.Mesh(cachedGeo('orb', () => new THREE.SphereGeometry(0.42, 14, 10)),
-    stdMat({ color: new THREE.Color(type.color), emissive: new THREE.Color(type.color), emissiveIntensity: 0.9, transparent: true, opacity: 0.92 }));
-  orb.castShadow = true; g.add(orb);
-  const ring = new THREE.Mesh(cachedGeo('ring', () => new THREE.TorusGeometry(0.58, 0.05, 8, 18)),
-    shared('ringMat', () => stdMat({ color: 0xfbbf24, emissive: 0xcc8800, emissiveIntensity: 0.7 })));
-  ring.name = 'ring'; g.add(ring);
-  g.add(iconSprite(type.letter, type.color));
-  g.add(glowSprite(new THREE.Color(type.color).getHex(), 2.4, 0.7));
-  return g;
+const JET_Y = 8.4, JET_TIME = 7;
+const getPower = (type) => acquire('power' + type.id, () => world.buildPickup(type.id, type.color));
+function weightedPower() {
+  let r = Math.random() * POWER_TYPES.reduce((s, p) => s + p.weight, 0);
+  return POWER_TYPES.find((p) => (r -= p.weight) <= 0) || POWER_TYPES[0];
 }
-const getPower = (type) => acquire('power' + type.id, () => buildPowerModel(type));
-function spawnPower(lane, z) {
-  const type = pick(POWER_TYPES);
+function spawnPower(lane, z, id) {
+  const type = id ? POWER_TYPES.find((p) => p.id === id) : weightedPower();
+  // train ke andar item na aaye
+  const blocked = (l) => obstacles.some((o) => o.lane === l && z > o.z0 - 3 && z < o.z1 + 3);
+  if (blocked(lane)) lane = [0, 1, 2].find((l) => !blocked(l)) ?? lane;
   const g = getPower(type);
   g.position.set(LANES[lane], 1.15, z); g.rotation.set(0, 0, 0);
   scene.add(g);
   powers.push({ group: g, ring: g.getObjectByName('ring'), type, lane, z, taken: false });
 }
+function openMysteryBox() {
+  const r = Math.random();
+  if (r < 0.4) { const n = pick([20, 30, 50]); G.coins += n; toast('🎁 Mystery Box: 🪙 +' + n); }
+  else if (r < 0.65) { const n = pick([500, 1000]) * (G.double > 0 ? 2 : 1); G.score += n; toast('🎁 Mystery Box: +' + n + ' points'); }
+  else {
+    const what = pick(['magnet', 'shield', 'double', 'sneakers', 'jet']);
+    toast('🎁 Mystery Box: ' + POWER_TYPES.find((p) => p.id === what).name);
+    givePower(what);
+  }
+}
+function givePower(id) {
+  if (id === 'magnet') G.magnet = 9;
+  if (id === 'shield') G.shield = 1;
+  if (id === 'double') G.double = 11;
+  if (id === 'sneakers') G.sneakers = 11;
+  if (id === 'star') { const n = 500 * (G.double > 0 ? 2 : 1); G.score += n; toast('⭐ Star bonus +' + n); }
+  if (id === 'box') openMysteryBox();
+  if (id === 'jet') startJet();
+}
+function startJet() {
+  G.jet = JET_TIME; G.sliding = 0; G.buffered = null; G.grounded = false; G.vy = 0;
+  // hawa mein sikkon ki line, lane badal-badal kar
+  let lane = G.lane;
+  const end = G.z + G.speed * (JET_TIME - 1);
+  for (let z = G.z + 14; z < end; z += 8 * 1.7) {
+    spawnCoins(lane, z, 8, JET_Y + 0.95, false);
+    lane = lane === 1 ? pick([0, 2]) : 1;
+  }
+}
+
 // Khel shuru hone se pehle sab model bana kar GPU par daal do, taaki beech mein atke nahi.
 function prewarm() {
   buildCoinMesh();
-  const items = [getBarrier(), getCones(), getCrates(), getRamp(buildTrain(24, 0xffffff).userData.topY), getTrain(30, 0xffffff)];
-  SIGN_TEXT.forEach((t) => items.push(getSign(t)));
+  const items = [getBarrier(), getCones(), getCrates(), getRamp(TRAIN_TOP), getTrain(30, 0)];
+  for (let i = 0; i < world.SIGN_COUNT; i++) items.push(getSign(i));
+  // har location ke tukde pehle se
+  PLACES.forEach((p, i) => [0, 1].forEach((v) => items.push(acquire('seg' + i + '.' + v, () => world.buildSegment(i, v, false)))));
+  PLACES.forEach((p, i) => items.push(acquire('seg' + i + '.0e', () => world.buildSegment(i, 0, true))));
   TRAIN_LENGTHS.forEach((l) => LIVERIES.forEach((c) => items.push(getTrain(l, c))));
   POWER_TYPES.forEach((t) => items.push(getPower(t)));
   const piece = debrisPiece();
@@ -1085,6 +1059,12 @@ function spawnPattern(z) {
   const others = lanes.filter((l) => l !== free);
   const roll = Math.random();
   const diff = clamp(G.distance / 2200, 0, 1);
+  if (G.distance > 70 && Math.random() < 0.13) {
+    // teeno lane mein seedhi sikke ki lines, kabhi ant mein chaabi wala box
+    [0, 1, 2].forEach((l) => spawnCoins(l, z, 9, 0.85, false));
+    if (Math.random() < 0.45) spawnPower(free, z + 19, 'box');
+    return 36;
+  }
   if (roll < 0.16 && G.distance > 160) {
     // parked train + ramp in one lane, jump/slide obstacles elsewhere
     const tl = pick(lanes);
@@ -1131,7 +1111,7 @@ function spawnPattern(z) {
 }
 function ensureSpawns() {
   while (nextSpawnZ < G.z + 155) nextSpawnZ += spawnPattern(nextSpawnZ);
-  while (nextPowerZ < G.z + 155) { spawnPower(Math.floor(rand(0, 3)), nextPowerZ); nextPowerZ += rand(150, 230); }
+  while (nextPowerZ < G.z + 155) { spawnPower(Math.floor(rand(0, 3)), nextPowerZ); nextPowerZ += rand(80, 140); }
 }
 function cleanupEntities() {
   const behind = G.z - 26;
@@ -1256,6 +1236,8 @@ function howtoHTML() {
     <span>🪙</span><span>Collect coins — magnet pulls them in</span>
     <span>🛡 ⚡ 🧲 👟</span><span>Shield, 2× score, magnet &amp; super sneakers</span>
     <span>🚆</span><span>Run up ramps onto train roofs for coin lines. Watch for oncoming headlights!</span>
+    <span>🚀 ⭐ 🎁</span><span>Jetpack se udo, Star se bonus, chaabi wale Mystery Box se surprise</span>
+    <span>🌍</span><span>Har thodi door par nayi location: pahad, jungle, sheher, galiyan, gufa, registan, nadi, station</span>
     <span>🏁</span><span>Reach each district goal to clear it and change the time of day &amp; weather</span>
   </div>`;
 }
@@ -1297,14 +1279,14 @@ function resetRun() {
   Object.assign(G, {
     lane: 1, x: 0, y: 0, vy: 0, z: 0, speed: G.baseSpeed, sliding: 0, grounded: true,
     score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
-    magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, revived: false,
+    magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0, revived: false,
     shake: 0, slowmo: 0, nearMissChain: 0, hintStep: 0, runTime: 0, intro: 0,
     bankedCoins: 0, bankedDistance: 0, chase: 0, catchT: 0, buffered: null,
   });
   runner.group.rotation.set(0, 0, 0);
-  segments.forEach((s, i) => { s.position.z = i * SEG_LEN; });
-  nextSpawnZ = 58; nextPowerZ = 165;
-  spawnCoins(1, 26, 6, 0.85, false);
+  layTrack();
+  nextSpawnZ = 62; nextPowerZ = 95; currentPlace = -1;
+  [0, 1, 2].forEach((l) => spawnCoins(l, 24, 7, 0.85, false));
   applyDistrictTheme(0);
   ensureSpawns();
   updateHUD();
@@ -1434,11 +1416,11 @@ function doJump() {
   if (G.hintStep === 1) { G.hintStep = 2; showHint(); }
 }
 function jump() {
-  if (G.state !== 'playing') return;
+  if (G.state !== 'playing' || G.jet > 0) return;
   if (G.grounded) doJump(); else queueAction(doJump); // buffered: fires on landing
 }
 function slide() {
-  if (G.state !== 'playing') return;
+  if (G.state !== 'playing' || G.jet > 0) return;
   if (!G.grounded) G.vy = Math.min(G.vy, -16);
   if (G.sliding <= 0) { save.stats.slides++; AudioSys.slide(); }
   G.sliding = 0.78;
@@ -1492,6 +1474,7 @@ function updateHUD() {
   setText('hud-district', 'District ' + (G.district + 1) + ' · ' + d.name);
   $('district-fill').style.width = clamp(((G.distance - G.districtStart) / d.goal) * 100, 0, 100) + '%';
   const chips = [];
+  if (G.jet > 0) chips.push('🚀 ' + Math.ceil(G.jet) + 's');
   if (G.magnet > 0) chips.push('🧲 ' + Math.ceil(G.magnet) + 's');
   if (G.shield > 0) chips.push('🛡 Shield');
   if (G.double > 0) chips.push('⚡ 2× ' + Math.ceil(G.double) + 's');
@@ -1544,7 +1527,11 @@ function update(dtRaw) {
     if (G.buffered && performance.now() - G.bufferedAt < 180 && G.grounded) { const fn = G.buffered; G.buffered = null; fn(); }
     else if (G.buffered && performance.now() - G.bufferedAt >= 180) G.buffered = null;
     const ground = groundHeightAt();
-    if (!G.grounded || G.y > ground + 0.02) {
+    if (G.jet > 0) {
+      G.jet -= dt; G.y = lerp(G.y, JET_Y, clamp(dt * 3.5, 0, 1)); G.vy = 0; G.grounded = false;
+      if (Math.random() < 0.6) burst(G.x, G.y + 0.7, G.z - 0.45, 2, 0xff9a3c, 0.4, 0.6);
+      if (G.jet <= 0) { G.jet = 0; G.invuln = 2.5; } // aaram se utro
+    } else if (!G.grounded || G.y > ground + 0.02) {
       G.vy -= 26 * dt; G.y += G.vy * dt;
       if (G.y <= ground) {
         const hard = G.vy < -9;
@@ -1562,6 +1549,9 @@ function update(dtRaw) {
     for (const o of obstacles) {
       if (o.type === 'oncoming') {
         o.group.position.z += o.vel * dt; o.z0 += o.vel * dt; o.z1 += o.vel * dt;
+        o.group.position.y = Math.abs(Math.sin(t * 17)) * 0.022;
+        o.group.rotation.z = Math.sin(t * 8.5) * 0.007;
+        if (o.z0 > G.z && o.z0 < G.z + 60 && Math.random() < dt * 14) burst(LANES[o.lane] + pick([-0.75, 0.75]), 0.22, o.z0 + rand(1, 9), 3, 0xffb347, 1.2, 1.6);
         if (!o.warned && o.z0 - G.z < 85 && o.z0 > G.z) { o.warned = true; AudioSys.horn(); banner('🚆 TRAIN COMING!', 1100); }
       }
       if (o.decorative || o.passed) continue;
@@ -1590,7 +1580,7 @@ function update(dtRaw) {
       if (!o.passed && o.z1 < G.z - 0.4) {
         o.passed = true;
         const laneDiff = Math.abs(G.lane - o.lane);
-        if (laneDiff === 1 && (o.type === 'train' || o.type === 'oncoming' || o.type === 'barrier' || o.type === 'crates')) {
+        if (G.jet <= 0 && laneDiff === 1 && (o.type === 'train' || o.type === 'oncoming' || o.type === 'barrier' || o.type === 'crates')) {
           G.nearMissChain++;
           const bonus = 25 * G.nearMissChain * (G.double > 0 ? 2 : 1);
           G.score += bonus; save.stats.nearMiss++;
@@ -1623,14 +1613,11 @@ function update(dtRaw) {
       p.group.rotation.y += dt * 2.6;
       p.ring.rotation.x += dt * 3.4;
       p.group.position.y = 1.15 + Math.sin(t * 3 + p.z) * 0.16;
-      if (Math.abs(p.z - G.z) < 0.95 && Math.abs(G.x - LANES[p.lane]) < 1.0 && G.y < 2.2) {
+      if (Math.abs(p.z - G.z) < 0.95 && Math.abs(G.x - LANES[p.lane]) < 1.0 && G.y < 2.2 && G.jet <= 0) {
         p.taken = true; scene.remove(p.group);
         save.stats.powerups++;
-        if (p.type.id === 'magnet') G.magnet = 9;
-        if (p.type.id === 'shield') G.shield = 1;
-        if (p.type.id === 'double') G.double = 11;
-        if (p.type.id === 'sneakers') G.sneakers = 11;
-        toast('✨ ' + p.type.name + '!');
+        if (p.type.id !== 'star' && p.type.id !== 'box') toast('✨ ' + p.type.name + '!');
+        givePower(p.type.id);
         burst(G.x, G.y + 1.2, G.z, 34, 0xa5f3fc, 2, 3.4);
         AudioSys.power(); checkAchievements();
       }
@@ -1650,7 +1637,7 @@ function update(dtRaw) {
     return true;
   });
   // recycle environment, follow with sky/sun
-  segments.forEach((s) => { if (s.position.z + SEG_LEN / 2 < G.z - 34) s.position.z += SEG_LEN * SEG_COUNT; });
+  recycleTrack();
   sky.position.z = G.z + 40;
   sun.position.set(G.x - 18, 30, G.z - 12);
   sun.target.position.set(G.x, 0, G.z + 18);
@@ -1705,6 +1692,7 @@ function update(dtRaw) {
   const sl = G.state === 'playing' ? Math.round(clamp((G.speed - 17) / 16, 0, 0.85) * 20) / 20 : 0;
   if (update._sl !== sl) { update._sl = sl; $('speed-lines').style.opacity = sl; }
 }
+let backpack = null;
 function animateRunner(dt, t) {
   const p = runner.parts;
   runner.group.position.set(G.x, G.y, G.z);
@@ -1716,6 +1704,10 @@ function animateRunner(dt, t) {
   const sq = 1 - Math.max(0, G.squash) * 0.55;
   runner.group.scale.set(2 - sq > 1.18 ? 1.18 : 1 + (1 - sq) * 0.6, sq, 1);
   const sliding = G.sliding > 0 && G.grounded;
+  if (backpack) {
+    backpack.visible = G.jet > 0 && G.state !== 'menu';
+    if (backpack.visible) backpack.children.forEach((c) => { if (c.name === 'flame') c.scale.setScalar(rand(0.7, 1.15)); });
+  }
   if (G.state === 'menu') {
     // Tap-to-play scene: Veer + officer standing side by side, facing the camera.
     runner.group.position.set(-0.85, 0, G.z + 0.6);
@@ -1769,6 +1761,13 @@ function animateRunner(dt, t) {
   }
   if (G.state === 'playing') p.head.rotation.y = G.lean * -0.8;
   runner.group.visible = !(G.invuln > 0 && Math.floor(t * 14) % 2 === 0);
+  if (G.jet > 0) {
+    // udne ki mudra
+    p.hips.position.y = 0.86; p.torso.rotation.x = 0.55;
+    p.legL.hip.rotation.x = 0.45 + Math.sin(t * 6) * 0.08; p.legR.hip.rotation.x = 0.3 - Math.sin(t * 6) * 0.08;
+    p.legL.knee.rotation.x = 0.5; p.legR.knee.rotation.x = 0.7;
+    p.armL.sh.rotation.x = -0.4; p.armR.sh.rotation.x = -0.4; p.armL.sh.rotation.z = -0.45; p.armR.sh.rotation.z = 0.45;
+  }
 }
 function updateCamera(dt, t) {
   if (G.shake > 0) G.shake -= dt * 2.2;
@@ -1783,7 +1782,7 @@ function updateCamera(dt, t) {
     const targetFov = 62 + clamp((G.speed - 12) * 0.85, 0, 13);
     camera.fov = lerp(camera.fov, targetFov, dt * 2.4);
     camera.position.x = lerp(camera.position.x, G.x * 0.58, clamp(dt * 6, 0, 1)) + sx;
-    camera.position.y = lerp(camera.position.y, 4.75 + G.y * 0.38, clamp(dt * 5, 0, 1)) + sy;
+    camera.position.y = lerp(camera.position.y, 4.75 + G.y * (G.jet > 0 ? 0.55 : 0.38), clamp(dt * 5, 0, 1)) + sy;
     camera.position.z = G.z - 9.7;
     camera.lookAt(G.x * 0.78, 1.45 + G.y * 0.3, G.z + 11);
   }
@@ -1859,8 +1858,11 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
 async function boot() {
   const steps = [
     ['Painting trains & city…', () => { buildTextures(); buildMaterials(); }],
-    ['Laying tracks…', () => { for (let i = 0; i < SEG_COUNT; i++) segments.push(buildSegment(i)); }],
-    ['Warming up Chhotu Veer…', () => { buildRunner(); buildOfficer(); }],
+    ['Duniya ban rahi hai…', () => {
+      world = createWorld({ MAT, TEX, makeTex, stdMat, shared, cachedGeo, glowSprite, rand, pick, PHONE, LANES, lampGlows, signalMats });
+    }],
+    ['Warming up Chhotu Veer…', () => { buildRunner(); buildOfficer();
+      backpack = world.buildBackpack(); backpack.position.set(0, 0.34, -0.36); backpack.visible = false; runner.parts.torso.add(backpack); }],
     ['Taiyari ho rahi hai…', () => { applyQuality(); prewarm(); }],
     ['Tuning lights…', () => { applyDistrictTheme(0); applyQuality(); onResize(); wireButtons(); resetRun(); }],
   ];
