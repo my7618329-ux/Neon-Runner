@@ -492,13 +492,13 @@ function recycleTrack() {
 }
 
 /* ---------------- runner character ---------------- */
-// Original hero "Chhotu Veer": teal kurta-style top, maroon bottom, headband + side tuft.
+// Hero "Sheru Bhai": safed sher, 3-piece safed suit, sone ki chain aur kala chashma.
 const OUTFITS = [
-  { id: 'classic', name: 'Veer Teal', price: 0, jacket: 0x0d9488, cap: 0xdc2626, shoes: 0x92400e, pants: 0x7f1d2d },
-  { id: 'sunset', name: 'Cricket Blue', price: 150, jacket: 0x2563eb, cap: 0xfacc15, shoes: 0x78350f, pants: 0x1e3a5f },
-  { id: 'violet', name: 'Violet Volt', price: 300, jacket: 0x7c3aed, cap: 0x22d3ee, shoes: 0x92400e, pants: 0x312e81 },
-  { id: 'gold', name: 'Festival Green', price: 600, jacket: 0x16a34a, cap: 0xf59e0b, shoes: 0x78350f, pants: 0x713f12 },
-  { id: 'mint', name: 'Mint Fresh', price: 450, jacket: 0x10b981, cap: 0xf8fafc, shoes: 0x065f46, pants: 0x134e4a },
+  { id: 'classic', name: 'Sheru White', price: 0, jacket: 0xf1ede4, cap: 0xe4ded1, shoes: 0xf5f2ea, pants: 0xebe6dc },
+  { id: 'sunset', name: 'Royal Blue', price: 150, jacket: 0x1d4ed8, cap: 0x1e3a8a, shoes: 0x111827, pants: 0x1e3a8a },
+  { id: 'violet', name: 'Violet Volt', price: 300, jacket: 0x7c3aed, cap: 0x4c1d95, shoes: 0x111827, pants: 0x5b21b6 },
+  { id: 'gold', name: 'Festival Green', price: 600, jacket: 0x15803d, cap: 0x14532d, shoes: 0x3f2a14, pants: 0x166534 },
+  { id: 'mint', name: 'Mint Fresh', price: 450, jacket: 0xa7f3d0, cap: 0x6ee7b7, shoes: 0xf8fafc, pants: 0x99e6c4 },
 ];
 const runner = { group: new THREE.Group(), parts: {}, mats: {} };
 const officer = { group: new THREE.Group(), parts: {} };
@@ -506,63 +506,78 @@ function limb(matTop, matBot, matEnd, upperLen, lowerLen, r) {
   const joint = new THREE.Group();
   joint.add(cyl(r, r * 0.85, upperLen, matTop, 0, -upperLen / 2, 0));
   const mid = new THREE.Group(); mid.position.y = -upperLen; joint.add(mid);
-  mid.add(cyl(r * 0.8, r * 0.68, lowerLen, matBot, 0, -lowerLen / 2, 0));
+  mid.add(cyl(r * 0.85, r * 0.7, lowerLen, matBot, 0, -lowerLen / 2, 0));
   return { joint, mid };
 }
 function buildRunner() {
-  // Chhotu Veer — original small, strong, cheerful desi kid hero.
   const g = runner.group;
-  const skin = stdMat({ color: 0xc97e4e, roughness: 0.62 });
-  runner.mats.jacket = stdMat({ color: 0x0d9488, roughness: 0.6 });   // teal kurta top
-  runner.mats.cap = stdMat({ color: 0xdc2626, roughness: 0.55 });     // headband
-  runner.mats.shoes = stdMat({ color: 0x92400e, roughness: 0.7 });    // sandals
-  runner.mats.pants = stdMat({ color: 0x7f1d2d, roughness: 0.75 });   // maroon bottom
-  const hair = stdMat({ color: 0x1c1410, roughness: 0.85 });
+  runner.mats.jacket = stdMat({ color: 0xf1ede4 });
+  runner.mats.cap = stdMat({ color: 0xe4ded1 });   // waistcoat
+  runner.mats.shoes = stdMat({ color: 0xf5f2ea });
+  runner.mats.pants = stdMat({ color: 0xebe6dc });
+  const { jacket, cap: vest, shoes, pants } = runner.mats;
+  const fur = stdMat({ color: 0xe6d9bd }), mane = stdMat({ color: 0xd9c7a0 }), maneLight = stdMat({ color: 0xefe3c6 });
+  const dark = stdMat({ color: 0x141210 }), nose = stdMat({ color: 0x6b4a42 });
+  const gold = stdMat({ color: 0xf2b92f, emissive: 0x6b4a00, emissiveIntensity: 1 });
+  const ball = cachedGeo('lball', () => new THREE.SphereGeometry(1, 10, 8));
+  const lock = cachedGeo('lock', () => new THREE.SphereGeometry(0.5, 7, 6));
+  const orb = (parent, mat, x, y, z, sx, sy, sz) => {
+    const m = new THREE.Mesh(ball, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); parent.add(m); return m;
+  };
   const hips = new THREE.Group(); hips.position.y = 0.86; g.add(hips); runner.parts.hips = hips;
-  // maroon dhoti-style bottom (flared cone-ish cylinder)
-  const bottom = cyl(0.30, 0.42, 0.42, runner.mats.pants, 0, -0.12, 0, 12); hips.add(bottom);
+  hips.add(cyl(0.25, 0.23, 0.24, pants, 0, -0.10, 0, 12));
   const torso = new THREE.Group(); torso.position.y = 0.10; hips.add(torso); runner.parts.torso = torso;
-  const chest = cyl(0.30, 0.36, 0.58, runner.mats.jacket, 0, 0.30, 0, 12); chest.scale.z = 0.78; torso.add(chest); // round belly
-  torso.add(box(0.09, 0.44, 0.03, MAT.coneWhite, 0, 0.32, 0.26, false)); // kurta placket
-  torso.add(cyl(0.37, 0.37, 0.09, runner.mats.cap, 0, 0.03, 0, 12));     // waist sash
-  const headG = new THREE.Group(); headG.position.y = 0.72; torso.add(headG); runner.parts.head = headG;
-  const head = new THREE.Mesh(cachedGeo('head', () => new THREE.SphereGeometry(0.27, 16, 12)), skin);
-  head.position.y = 0.15; head.scale.set(1, 0.96, 0.94); headG.add(head);
-  // hair cap + side tuft (distinct from any existing character)
-  const hairCap = new THREE.Mesh(cachedGeo('haircap', () => new THREE.SphereGeometry(0.285, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.48)), hair);
-  hairCap.position.y = 0.20; hairCap.rotation.x = -0.18; headG.add(hairCap);
-  const tuft = new THREE.Mesh(cachedGeo('tuft', () => new THREE.ConeGeometry(0.09, 0.30, 8)), hair);
-  tuft.position.set(0.20, 0.48, 0.02); tuft.rotation.z = -0.55; headG.add(tuft);
-  // red headband with knot
-  const band = cyl(0.285, 0.285, 0.11, runner.mats.cap, 0, 0.30, 0, 16); band.scale.z = 0.94; headG.add(band);
-  headG.add(box(0.10, 0.20, 0.04, runner.mats.cap, -0.29, 0.18, -0.05));
-  // big expressive eyes + brows + smile + cheeks
-  const eyeW = stdMat({ color: 0xffffff, roughness: 0.25 });
-  const eyeB = stdMat({ color: 0x14100c, roughness: 0.25 });
-  [-1, 1].forEach((s) => {
-    const ew = new THREE.Mesh(cachedGeo('eye', () => new THREE.SphereGeometry(0.062, 10, 8)), eyeW);
-    ew.position.set(s * 0.105, 0.17, 0.235); ew.scale.z = 0.55; headG.add(ew);
-    const eb = new THREE.Mesh(cachedGeo('pupil', () => new THREE.SphereGeometry(0.032, 8, 6)), eyeB);
-    eb.position.set(s * 0.105, 0.17, 0.285); headG.add(eb);
-    const brow = box(0.11, 0.025, 0.02, hair, s * 0.105, 0.27, 0.26, false); brow.rotation.z = s * -0.18; headG.add(brow);
-    const cheek = new THREE.Mesh(cachedGeo('cheek', () => new THREE.CircleGeometry(0.045, 10)),
-      shared('cheekMat', () => new THREE.MeshBasicMaterial({ color: 0xf08a6b, transparent: true, opacity: 0.75 })));
-    cheek.position.set(s * 0.17, 0.05, 0.235); headG.add(cheek);
+  // chaude kandhe wala coat
+  const coat = cyl(0.36, 0.27, 0.62, jacket, 0, 0.29, 0, 14); coat.scale.z = 0.7; torso.add(coat);
+  torso.add(box(0.17, 0.42, 0.03, vest, 0, 0.27, 0.23, false));
+  [-1, 1].forEach((s) => { const lapel = box(0.07, 0.36, 0.03, jacket, s * 0.11, 0.40, 0.245, false); lapel.rotation.z = s * -0.33; torso.add(lapel); });
+  [0.10, 0.19, 0.28].forEach((y) => orb(torso, gold, 0, y, 0.25, 0.022, 0.022, 0.014));
+  [[0.105, 0.52], [0.15, 0.50]].forEach(([r, y]) => {
+    const chain = new THREE.Mesh(cachedGeo('chain' + r, () => new THREE.TorusGeometry(r, 0.017, 6, 16, Math.PI)), gold);
+    chain.position.set(0, y, 0.265); chain.rotation.z = Math.PI; torso.add(chain);
   });
-  const smile = new THREE.Mesh(cachedGeo('smile', () => new THREE.TorusGeometry(0.075, 0.016, 6, 12, Math.PI)), eyeB);
-  smile.position.set(0, 0.045, 0.25); smile.rotation.z = Math.PI; headG.add(smile);
+  torso.add(box(0.09, 0.035, 0.02, gold, 0.18, 0.43, 0.25, false)); // pocket square
+  // sher ka sir
+  const headG = new THREE.Group(); headG.position.y = 0.72; torso.add(headG); runner.parts.head = headG;
+  orb(headG, fur, 0, 0.17, 0.05, 0.22, 0.23, 0.21);
+  orb(headG, mane, 0, 0.16, -0.07, 0.27, 0.29, 0.22);
+  // ayaal: laton ke gole ghere
+  [[-0.15, 0.27, 16, 0.24], [-0.05, 0.28, 14, 0.22], [0.04, 0.25, 13, 0.17], [-0.23, 0.17, 10, 0.23]].forEach(([z, r, n, len], ring) => {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + ring * 0.23;
+      const dx = Math.cos(a), dy = Math.sin(a);
+      const m = new THREE.Mesh(lock, (i + ring) % 2 ? mane : maneLight);
+      const down = dy < -0.4 ? 1.3 : 1; // neeche ki latein lambi
+      m.position.set(dx * r, 0.16 + dy * r, z);
+      m.scale.set(0.11, len * down, 0.095);
+      m.rotation.set(ring === 2 ? 0 : -0.35, 0, Math.atan2(-dx, dy));
+      headG.add(m);
+    }
+  });
+  [-1, 1].forEach((s) => {
+    orb(headG, fur, s * 0.17, 0.41, 0.03, 0.075, 0.085, 0.045);
+    orb(headG, nose, s * 0.17, 0.41, 0.065, 0.035, 0.045, 0.018);
+    orb(headG, maneLight, s * 0.065, 0.07, 0.25, 0.085, 0.07, 0.07);      // muh
+    headG.add(box(0.14, 0.085, 0.035, dark, s * 0.10, 0.22, 0.275, false)); // chashma
+    headG.add(box(0.015, 0.02, 0.22, gold, s * 0.185, 0.235, 0.18, false));
+  });
+  headG.add(box(0.08, 0.018, 0.03, gold, 0, 0.255, 0.28, false));
+  orb(headG, nose, 0, 0.125, 0.31, 0.055, 0.04, 0.035);
+  orb(headG, fur, 0, 0.0, 0.21, 0.09, 0.06, 0.07); // thodi
   const mkArm = (side) => {
-    const a = limb(runner.mats.jacket, skin, skin, 0.30, 0.28, 0.095);
-    a.joint.position.set(side * 0.34, 0.52, 0); torso.add(a.joint);
-    const hand = new THREE.Mesh(cachedGeo('hand', () => new THREE.SphereGeometry(0.085, 10, 8)), skin);
-    hand.position.y = -0.32; a.mid.add(hand);
+    const a = limb(jacket, jacket, jacket, 0.30, 0.27, 0.105);
+    a.joint.position.set(side * 0.40, 0.52, 0); torso.add(a.joint);
+    orb(a.joint, jacket, 0, -0.01, 0, 0.125, 0.11, 0.12);
+    a.mid.add(cyl(0.083, 0.083, 0.04, gold, 0, -0.27, 0, 10));
+    orb(a.mid, fur, 0, -0.34, 0, 0.085, 0.095, 0.08);
     return { sh: a.joint, el: a.mid };
   };
   const mkLeg = (side) => {
-    const l = limb(skin, skin, skin, 0.36, 0.34, 0.115);
-    l.joint.position.set(side * 0.16, -0.22, 0); hips.add(l.joint);
-    const sandal = box(0.17, 0.06, 0.34, runner.mats.shoes, 0, -0.37, 0.07); l.mid.add(sandal);
-    l.mid.add(box(0.17, 0.035, 0.07, runner.mats.cap, 0, -0.33, 0.10, false));
+    const l = limb(pants, pants, pants, 0.36, 0.34, 0.125);
+    l.joint.position.set(side * 0.15, -0.22, 0); hips.add(l.joint);
+    l.mid.add(box(0.17, 0.09, 0.34, shoes, 0, -0.355, 0.07));
+    l.mid.add(box(0.18, 0.025, 0.35, dark, 0, -0.41, 0.07, false));
+    l.mid.add(box(0.13, 0.02, 0.04, gold, 0, -0.30, 0.13, false));
     return { hip: l.joint, knee: l.mid };
   };
   runner.parts.armL = mkArm(-1); runner.parts.armR = mkArm(1);
@@ -1226,12 +1241,12 @@ function settingsHTML() {
 }
 function howtoHTML() {
   return `<div class="keys">
-    <span>👆 Tap</span><span>Tap anywhere to play — Chhotu Veer runs, the officer chases!</span>
+    <span>👆 Tap</span><span>Tap anywhere to play — Sheru Bhai runs, the officer chases!</span>
     <span>👉 Swipe ◀ ▶</span><span>Swipe left / right on the screen to switch lane</span>
     <span>👆 Swipe ▲</span><span>Swipe up to jump over barriers &amp; cones</span>
     <span>👇 Swipe ▼</span><span>Swipe down to slide under signs</span>
     <span><kbd>◀</kbd><kbd>▶</kbd><kbd>▲</kbd><kbd>▼</kbd></span><span>Desktop: arrow keys / WASD / mouse drag also work</span>
-    <span>👮</span><span>Crash and the officer will catch Veer — revive to escape!</span>
+    <span>👮</span><span>Crash and the officer will catch Sheru — revive to escape!</span>
     <span><kbd>P</kbd> / <kbd>Esc</kbd></span><span>Pause</span>
     <span>🪙</span><span>Collect coins — magnet pulls them in</span>
     <span>🛡 ⚡ 🧲 👟</span><span>Shield, 2× score, magnet &amp; super sneakers</span>
@@ -1296,14 +1311,14 @@ function startRun() {
   hide('menu'); hide('gameover'); hide('district-clear'); hide('pause'); hide('panel-wrap');
   resetRun();
   show('hud');
-  // Tap-to-play: Veer sprints immediately, officer chases then falls behind.
+  // Tap-to-play: Sheru sprints immediately, officer chases then falls behind.
   G.state = 'playing'; G.chase = 2.6; G.intro = 0; G.turnT = 0.38;
   officer.group.position.set(0.45, 0, G.z - 2.3); officer.group.rotation.set(0, Math.PI - 0.22, 0);
   officer.group.visible = true; officer.blob.visible = true;
   save.stats.runs++; persist();
   Poki.gameplayStart(); showHint();
   camera.position.set(0, 4.4, G.z - 9.7);
-  banner('🏃 Bhaago, Veer!', 1100);
+  banner('🏃 Bhaago, Sheru!', 1100);
 }
 function showHint() {
   if (save.tutorialDone) return;
@@ -1369,7 +1384,7 @@ function districtClear() {
 }
 function revive() {
   hide('gameover');
-  officer.group.visible = false; officer.blob.visible = false; // Veer escapes!
+  officer.group.visible = false; officer.blob.visible = false; // Sheru escapes!
   runner.group.rotation.set(0, 0, 0);
   G.revived = true; G.state = 'playing'; G.invuln = 3; G.speed = Math.max(10, G.speed * 0.7);
   // clear danger right ahead so the revive is fair
@@ -1394,7 +1409,7 @@ function crash() {
   setTimeout(() => { f.style.opacity = 0; }, 90);
   AudioSys.crash();
   if (navigator.vibrate) navigator.vibrate(160);
-  // Officer rushes in and catches Veer, then the game-over panel appears.
+  // Officer rushes in and catches Sheru, then the game-over panel appears.
   G.state = 'caught'; G.catchT = 0; Poki.gameplayStop();
   officer.group.visible = true; officer.blob.visible = true;
   officer.group.position.set(G.x + 0.4, 0, G.z - 4.2);
@@ -1665,7 +1680,7 @@ function update(dtRaw) {
     G.officerPhase += dtRaw * 13;
     if (G.catchT < 0.55) poseRun(officer.parts, G.officerPhase, 1.0, 1.02);
     else {
-      // grab: arm reaches onto Veer's shoulder, Veer stumbles
+      // grab: arm reaches onto Sheru's shoulder, Sheru stumbles
       poseRun(officer.parts, G.officerPhase, 0.25, 1.02);
       officer.parts.armR.sh.rotation.x = -1.25; officer.parts.armR.el.rotation.x = -0.35;
       officer.parts.armL.sh.rotation.x = -0.9;
@@ -1709,7 +1724,7 @@ function animateRunner(dt, t) {
     if (backpack.visible) backpack.children.forEach((c) => { if (c.name === 'flame') c.scale.setScalar(rand(0.7, 1.15)); });
   }
   if (G.state === 'menu') {
-    // Tap-to-play scene: Veer + officer standing side by side, facing the camera.
+    // Tap-to-play scene: Sheru + officer standing side by side, facing the camera.
     runner.group.position.set(-0.85, 0, G.z + 0.6);
     runner.group.rotation.set(0, Math.PI + 0.18, 0);
     runner.blob.position.set(-0.85, 0.03, G.z + 0.6);
@@ -1722,7 +1737,7 @@ function animateRunner(dt, t) {
     return;
   }
   if (G.state === 'caught' || G.state === 'gameover') {
-    // Veer stumbles and stops, looking back at the officer holding his shoulder.
+    // Sheru stumbles and stops, looking back at the officer holding his shoulder.
     runner.group.rotation.y = lerp(runner.group.rotation.y, 0.55, clamp(dt * 6, 0, 1));
     runner.group.rotation.x = lerp(runner.group.rotation.x, 0.28, clamp(dt * 8, 0, 1));
     p.hips.position.y = 0.80;
@@ -1774,7 +1789,7 @@ function updateCamera(dt, t) {
   const shakeAmp = save.settings.shake ? Math.max(0, G.shake) * 0.32 : 0;
   const sx = rand(-shakeAmp, shakeAmp), sy = rand(-shakeAmp, shakeAmp);
   if (G.state === 'menu') {
-    // Front view of Veer + officer standing on the track.
+    // Front view of Sheru + officer standing on the track.
     camera.position.set(Math.sin(t * 0.35) * 0.7, 2.15 + Math.sin(t * 0.6) * 0.12, G.z - 6.4);
     camera.lookAt(0.05, 1.15, G.z + 0.6);
     camera.fov = lerp(camera.fov, 55, dt * 3);
@@ -1861,7 +1876,7 @@ async function boot() {
     ['Duniya ban rahi hai…', () => {
       world = createWorld({ MAT, TEX, makeTex, stdMat, shared, cachedGeo, glowSprite, rand, pick, PHONE, LANES, lampGlows, signalMats });
     }],
-    ['Warming up Chhotu Veer…', () => { buildRunner(); buildOfficer();
+    ['Warming up Sheru Bhai…', () => { buildRunner(); buildOfficer();
       backpack = world.buildBackpack(); backpack.position.set(0, 0.34, -0.36); backpack.visible = false; runner.parts.torso.add(backpack); }],
     ['Taiyari ho rahi hai…', () => { applyQuality(); prewarm(); }],
     ['Tuning lights…', () => { applyDistrictTheme(0); applyQuality(); onResize(); wireButtons(); resetRun(); }],
