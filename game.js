@@ -115,10 +115,15 @@ const AudioSys = {
 function makeTex(w, h, draw, rx, ry) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
+  let src = c;
+  if (navigator.maxTouchPoints > 0 && Math.max(w, h) > 512) { // phone: aadhi texture, GPU memory/upload kam
+    const c2 = document.createElement('canvas'); c2.width = w >> 1; c2.height = h >> 1;
+    c2.getContext('2d').drawImage(c, 0, 0, c2.width, c2.height); src = c2;
+  }
+  const t = new THREE.CanvasTexture(src);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(rx || 1, ry || 1);
-  t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = (navigator.maxTouchPoints > 0) ? 2 : 4; t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 function speckle(g, w, h, n, colors, sMin, sMax) {
@@ -471,7 +476,7 @@ const placeAt = (z) => placeOfSeg(Math.round(z / SEG_LEN));
 function segmentFor(k) {
   const place = placeOfSeg(k), v = Math.abs(k) % 2, entrance = k > 0 && k % SEGS_PER_PLACE === 0;
   const s = acquire('seg' + place + '.' + v + (entrance ? 'e' : ''), () => world.buildSegment(place, v, entrance));
-  s.position.set(0, 0, k * SEG_LEN);
+  s.visible = true; s.position.set(0, 0, k * SEG_LEN);
   s.userData.k = k;
   scene.add(s);
   return s;
@@ -484,6 +489,7 @@ function layTrack() {
 function recycleTrack() {
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
+    s.visible = s.position.z < G.z + 195; // fog ke paar ke tukde draw nahi
     if (s.position.z + SEG_LEN / 2 >= G.z - 34) continue;
     const k = s.userData.k + SEG_COUNT;
     release(s);
@@ -887,21 +893,22 @@ const pPos = new Float32Array(P_COUNT * 3), pVel = new Float32Array(P_COUNT * 3)
 pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
 const particles = new THREE.Points(pGeo, new THREE.PointsMaterial({ color: 0xffe9a8, size: 0.14, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
 particles.frustumCulled = false; scene.add(particles);
-let pCursor = 0;
+let pCursor = 0, pAlive = 0, dynQ = 1; // dynQ: auto-scaler particle/rain factor
 function burst(x, y, z, n, color, spread, up) {
   particles.material.color.setHex(color);
-  const count = Math.round(n * qualityFactor());
+  const count = Math.round(n * qualityFactor() * dynQ);
   for (let i = 0; i < count; i++) {
     const k = pCursor; pCursor = (pCursor + 1) % P_COUNT;
     pPos.set([x, y, z], k * 3);
     pVel.set([rand(-spread, spread), rand(0.5, up || 3), rand(-spread, spread)], k * 3);
-    pLife[k] = rand(0.35, 0.8);
+    if (pLife[k] <= 0) pAlive++; pLife[k] = rand(0.35, 0.8);
   }
 }
 function updateParticles(dt) {
+  if (!pAlive) return;
   for (let k = 0; k < P_COUNT; k++) {
-    if (pLife[k] <= 0) { pPos[k * 3 + 1] = -50; continue; }
-    pLife[k] -= dt;
+    if (pLife[k] <= 0) continue;
+    pLife[k] -= dt; if (pLife[k] <= 0) { pAlive--; pPos[k * 3 + 1] = -50; }
     pVel[k * 3 + 1] -= 6.5 * dt;
     pPos[k * 3] += pVel[k * 3] * dt; pPos[k * 3 + 1] += pVel[k * 3 + 1] * dt; pPos[k * 3 + 2] += pVel[k * 3 + 2] * dt;
   }
@@ -919,7 +926,7 @@ function updateRain(dt, centerZ) {
   rain.visible = rainAmount > 0.03;
   if (!rain.visible) return;
   rain.material.opacity = 0.65 * rainAmount;
-  const n = Math.floor(R_COUNT * rainAmount * qualityFactor());
+  const n = Math.floor(R_COUNT * rainAmount * qualityFactor() * dynQ);
   rGeo.setDrawRange(0, n);
   for (let i = 0; i < n; i++) {
     rPos[i * 3 + 1] -= (PLACES[currentPlace] && PLACES[currentPlace].snow ? 5 : 26) * dt; rPos[i * 3] += 3.5 * dt;
@@ -989,31 +996,38 @@ function qualityFactor() { const q = save.settings.quality; return q === 'high' 
 function applyQuality() {
   const q = save.settings.quality; // 'auto' starts at medium and scales down if needed
   const dpr = window.devicePixelRatio || 1;
-  const cap = q === 'high' ? 1.75 : q === 'medium' ? 1.3 : q === 'low' ? 1 : PHONE ? 1.25 : 1.5;
+  const cap = q === 'high' ? 1.75 : q === 'medium' ? 1.2 : q === 'low' ? 1 : PHONE ? 1.15 : 1.5;
   renderer.setPixelRatio(Math.max(0.55, Math.min(dpr, cap) * renderScale));
   const shadows = q === 'high' || q === 'medium' || (q === 'auto' && !PHONE);
   headSpots.forEach((s) => { s.visible = q === 'high'; });
-  lampGlows.forEach((g) => { g.material.visible = q !== 'low'; });
+  lampGlows.forEach((g) => { g.visible = q !== 'low'; g.material.visible = q !== 'low'; });
   if (renderer.shadowMap.enabled !== shadows) {
     renderer.shadowMap.enabled = shadows;
     scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
   }
   sun.castShadow = shadows;
-  const sm = q === 'high' ? 1536 : 1024;
+  const sm = q === 'high' ? 1024 : 512;
   if (sun.shadow.mapSize.x !== sm) {
     sun.shadow.mapSize.set(sm, sm);
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   }
   onResize();
 }
-let fpsAcc = 0, fpsFrames = 0, fpsTimer = 0;
+let fpsAcc = 0, fpsFrames = 0, fpsTimer = 0, goodWindows = 0;
 function autoScale(dt) {
-  if (save.settings.quality === 'low') return;
+  if (save.settings.quality !== 'auto') return;
   fpsAcc += dt; fpsFrames++; fpsTimer += dt;
-  if (fpsTimer < 2) return;
+  if (fpsTimer < 0.75) return;
   const fps = fpsFrames / Math.max(0.001, fpsAcc);
   fpsAcc = 0; fpsFrames = 0; fpsTimer = 0;
-  if (fps < 50 && renderScale > 0.65) { renderScale = Math.max(0.65, renderScale - 0.15); applyQuality(); }
+  if (fps < 48) {
+    goodWindows = 0;
+    if (renderScale > 0.55) { renderScale = Math.max(0.55, renderScale - 0.12); applyQuality(); }
+    if (fps < 40) dynQ = Math.max(0.3, dynQ - 0.25); // particles/rain kam
+    if (fps < 32) lampGlows.forEach((g) => { g.visible = false; }); // glow sprites band
+  } else if (fps > 58 && renderScale < 1) {
+    if (++goodWindows >= 3) { goodWindows = 0; renderScale = Math.min(1, renderScale + 0.08); dynQ = Math.min(1, dynQ + 0.25); applyQuality(); }
+  } else goodWindows = 0;
 }
 
 /* ---------------- obstacle / pickup builders ---------------- */
@@ -1065,7 +1079,7 @@ const getTrain = (len, livery) => {
   return g;
 };
 function place(g, lane, z) { g.position.set(LANES[lane], 0, z); g.rotation.set(0, 0, 0); return g; }
-function addObstacle(o) { scene.add(o.group); obstacles.push(o); return o; }
+function addObstacle(o) { o.group.visible = true; scene.add(o.group); obstacles.push(o); return o; }
 function makeBarrier(lane, z) {
   return addObstacle({ group: place(getBarrier(), lane, z), type: 'barrier', lane, z0: z - 0.35, z1: z + 0.35, y0: 0, y1: 1.0, passed: false });
 }
@@ -1109,7 +1123,7 @@ function buildCoinMesh() {
 function syncCoins() {
   let n = 0;
   for (const c of coinsArr) {
-    if (c.taken || n >= MAX_COINS) continue;
+    if (c.taken || n >= MAX_COINS || c.mesh.position.z > G.z + 95 || c.mesh.position.z < G.z - 12) continue;
     c.mesh.updateMatrix();
     coinMesh.setMatrixAt(n++, c.mesh.matrix);
   }
@@ -1188,11 +1202,12 @@ function prewarm() {
   buildCoinMesh();
   const items = [getBarrier(), getCones(), getCrates(), getRamp(TRAIN_TOP), getTrain(30, 0)];
   for (let i = 0; i < world.SIGN_COUNT; i++) items.push(getSign(i));
-  // har location ke tukde pehle se
-  PLACES.forEach((p, i) => [0, 1].forEach((v) => items.push(acquire('seg' + i + '.' + v, () => world.buildSegment(i, v, false)))));
-  PLACES.forEach((p, i) => items.push(acquire('seg' + i + '.0e', () => world.buildSegment(i, 0, true))));
-  TRAIN_LENGTHS.forEach((l) => LIVERIES.forEach((c) => items.push(getTrain(l, c))));
   POWER_TYPES.forEach((t) => items.push(getPower(t)));
+  const lazy = [];
+  PLACES.forEach((p, i) => { [0, 1].forEach((v) => { lazy.push(() => release(acquire('seg' + i + '.' + v, () => world.buildSegment(i, v, false)))); }); });
+  PLACES.forEach((p, i) => { lazy.push(() => release(acquire('seg' + i + '.0e', () => world.buildSegment(i, 0, true)))); });
+  TRAIN_LENGTHS.forEach((l) => { LIVERIES.forEach((c) => { lazy.push(() => release(getTrain(l, c))); }); });
+  if (!PHONE) lazy.forEach((f) => f()); else window.__lazyPrewarm = lazy; // phone: load tez, baaki menu ke baad idle mein
   const piece = debrisPiece();
   coinMesh.setMatrixAt(0, new THREE.Matrix4()); coinMesh.count = 1;
   const all = [...items, piece];
@@ -1599,16 +1614,16 @@ document.addEventListener('pointerdown', (e) => {
   AudioSys.init();
   if (e.target.closest('button, .panel, select, input')) { swipeStart = null; return; }
   swipeStart = { x: e.clientX, y: e.clientY };
-});
+}, { passive: true });
 document.addEventListener('pointermove', (e) => {
   if (!swipeStart || G.state !== 'playing') return;
   const dx = e.clientX - swipeStart.x, dy = e.clientY - swipeStart.y;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 22) return;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return;
   if (Math.abs(dx) > Math.abs(dy)) moveLane(dx > 0 ? 1 : -1);
   else if (dy < 0) jump(); else slide();
   swipeStart = null; // ek swipe = ek move
-});
-document.addEventListener('pointerup', () => { swipeStart = null; });
+}, { passive: true });
+document.addEventListener('pointerup', () => { swipeStart = null; }, { passive: true });
 document.addEventListener('pointercancel', () => { swipeStart = null; });
 // Tap anywhere on the menu (except buttons) to play.
 $('menu').addEventListener('click', (e) => {
@@ -1627,7 +1642,7 @@ function updateHUD() {
   setText('hud-distance', String(Math.floor(G.distance)));
   const d = DISTRICTS[G.district % DISTRICTS.length];
   setText('hud-district', 'District ' + (G.district + 1) + ' · ' + d.name);
-  $('district-fill').style.width = clamp(((G.distance - G.districtStart) / d.goal) * 100, 0, 100) + '%';
+  $('district-fill').style.transform = 'scaleX(' + clamp((G.distance - G.districtStart) / d.goal, 0, 1) + ')';
   const chips = [];
   if (G.jet > 0) chips.push('🚀 ' + Math.ceil(G.jet) + 's');
   if (G.magnet > 0) chips.push('🧲 ' + Math.ceil(G.magnet) + 's');
@@ -1681,7 +1696,7 @@ function update(dtRaw) {
     G.lean = clamp((G.x - prevX) * -2.4, -0.55, 0.55);
     if (G.buffered && performance.now() - G.bufferedAt < 180 && G.grounded) { const fn = G.buffered; G.buffered = null; fn(); }
     else if (G.buffered && performance.now() - G.bufferedAt >= 180) G.buffered = null;
-    const ground = groundHeightAt();
+    const ground = groundHeightAt(); G._ground = ground;
     if (G.jet > 0) {
       G.jet -= dt; G.y = lerp(G.y, JET_Y, clamp(dt * 3.5, 0, 1)); G.vy = 0; G.grounded = false;
       if (Math.random() < 0.6) burst(G.x, G.y + 0.7, G.z - 0.45, 2, 0xff9a3c, 0.4, 0.6);
@@ -1702,6 +1717,8 @@ function update(dtRaw) {
     G._clean = (G._clean || 0) - dt; if (G._clean <= 0) { G._clean = 0.5; cleanupEntities(); }
     // obstacles: move oncoming, warn, collide, near-miss
     for (const o of obstacles) {
+      o.group.visible = o.z0 < G.z + 175;
+      if (o.type !== 'oncoming' && o.z0 > G.z + 2) continue; // aage wala abhi collision nahi
       if (o.type === 'oncoming') {
         o.group.position.z += o.vel * dt; o.z0 += o.vel * dt; o.z1 += o.vel * dt;
         o.group.position.y = Math.abs(Math.sin(t * 17)) * 0.022;
@@ -1748,7 +1765,7 @@ function update(dtRaw) {
     }
     // coins
     for (const c of coinsArr) {
-      if (c.taken || c.mesh.position.z > G.z + 55 || c.mesh.position.z < G.z - 8) continue;
+      if (c.taken || c.mesh.position.z > G.z + 48 || c.mesh.position.z < G.z - 8) continue;
       c.mesh.rotation.y += dt * 5;
       const dx = G.x - c.mesh.position.x, dy = (G.y + 0.95) - c.mesh.position.y, dzz = G.z - c.mesh.position.z;
       const dist2 = dx * dx + dy * dy + dzz * dzz;
@@ -1851,7 +1868,7 @@ let backpack = null;
 function animateRunner(dt, t) {
   const p = runner.parts;
   runner.group.position.set(G.x, G.y, G.z);
-  runner.blob.position.set(G.x, groundHeightAt() + 0.03, G.z);
+  runner.blob.position.set(G.x, (G._ground || 0) + 0.03, G.z);
   const blobScale = clamp(1 - G.y * 0.12, 0.45, 1);
   runner.blob.scale.set(blobScale, blobScale * 1.7, 1);
   runner.blob.material.opacity = 0.32 * blobScale;
@@ -1953,7 +1970,7 @@ function updateCamera(dt, t) {
     camera.position.z = G.z - 9.7;
     camera.lookAt(G.x * 0.78, 1.45 + G.y * 0.3, G.z + 11);
   }
-  camera.updateProjectionMatrix();
+  if (Math.abs(camera.fov - (updateCamera._fov || 0)) > 0.01) { updateCamera._fov = camera.fov; camera.updateProjectionMatrix(); }
 }
 
 /* ---------------- buttons ---------------- */
@@ -2043,10 +2060,13 @@ async function boot() {
   hide('loading'); show('menu'); refreshMenu();
   G.state = 'menu';
   Poki.loadingFinished();
+  if (window.__lazyPrewarm) { const q = window.__lazyPrewarm; window.__lazyPrewarm = null;
+    const step = () => { const f = q.shift(); if (!f) return; try { f(); } catch (e) {} setTimeout(step, 60); };
+    setTimeout(step, 800); }
   let last = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
-    const dt = clamp((now - last) / 1000, 0.001, 0.05);
+    const dt = clamp((now - last) / 1000, 0.001, 0.04);
     last = now;
     if (G.state !== 'paused' && G.state !== 'ad') update(dt);
     syncCoins();
