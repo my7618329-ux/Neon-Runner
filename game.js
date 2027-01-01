@@ -881,7 +881,7 @@ function animateCroc(dt) {
   if (!officer.glbReady || !officer.glbMixer) return;
   if (G.state === 'menu' || G.state === 'gameover') setCrocClip('Idle', 1);
   else if (G.state === 'caught') setCrocClip(G.catchT < 0.85 ? 'Running' : 'Idle', 1.25);
-  else if (G.state === 'playing' && G.chase > 0) setCrocClip('Running', clamp(G.speed / 10.5, 1.0, 2.5));
+  else if (G.state === 'playing' && G.chase > 0) setCrocClip('Running', clamp(G.speed / 12.5, 1.2, 3.4));
   if (!officer.group.visible) return; // hidden croc: no matrix/mixer cost
   officer.glbTS = damp(officer.glbTS, officer.glbTSTarget, 7, dt);
   const ca = officer.glbActions[officer.glbClip]; if (ca) ca.timeScale = officer.glbTS;
@@ -1224,7 +1224,7 @@ function animateGLB(dt, t, sliding) {
     if (G.turnT > 0) G.turnT -= dt;
     runner.group.rotation.y = G.lean * 0.7 + (G.turnT > 0 ? Math.PI * (G.turnT / 0.38) : 0);
     runner.group.rotation.z = G.lean;
-    runner.group.rotation.x = G.jet > 0 ? 0.28 : clamp((G.speed - 14) * 0.007, 0, 0.16); // sprint forward lean
+    runner.group.rotation.x = G.jet > 0 ? 0.28 : clamp((G.speed - 20) * 0.006, 0, 0.18); // sprint forward lean
     if (G.recoverT > 0) {
       // Revive recovery: rise smoothly from the lying fall pose.
       G.recoverT = Math.max(0, G.recoverT - dt);
@@ -1246,7 +1246,7 @@ function animateGLB(dt, t, sliding) {
     // flip Running->Jumping->Running and reset the stride every few frames.
     else if (!G.grounded && (G.vy > 1 || G.airT > 0.09 || G.y - (G._ground || 0) > 0.18)) setGLBClip('Jumping', 1.15);
     else if (G.recoverT > 0.22) setGLBClip('Idle', 0.8);
-    else { G.runPhase += dt * (6.5 + G.speed * 0.55); setGLBClip('Running', clamp(G.speed / 11, 1.0, 2.5) * (G.stumbleT > 0 ? 0.55 : 1)); }
+    else { G.runPhase += dt * (6.5 + G.speed * 0.55); setGLBClip('Running', clamp(G.speed / 13, 1.2, 3.4) * (G.stumbleT > 0 ? 0.55 : 1)); }
     runner.group.visible = !(G.invuln > 0 && Math.floor(t * 14) % 2 === 0);
   }
   runner.glbTS = damp(runner.glbTS, runner.glbTSTarget, 7, dt);
@@ -1568,7 +1568,7 @@ function updateTheme(dt) {
 /* ---------------- game state ---------------- */
 const G = {
   state: 'loading', // menu | playing | caught | paused | gameover | ad
-  lane: 1, x: 0, y: 0, vy: 0, z: 0, speed: 0, baseSpeed: 15,
+  lane: 1, x: 0, y: 0, vy: 0, z: 0, speed: 0, baseSpeed: 22.5,
   sliding: 0, grounded: true, runPhase: 0, squash: 0, lean: 0,
   score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
   magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0,
@@ -1698,7 +1698,7 @@ function makeOncomingTrain(lane, z) {
   const len = 30;
   const train = place(getTrain(len, 0), lane, z + len / 2);
   const topY = train.userData.topY;
-  return addObstacle({ group: train, type: 'oncoming', lane, z0: z, z1: z + len, y0: 0, y1: topY, topY, passed: false, vel: -13, warned: false });
+  return addObstacle({ group: train, type: 'oncoming', lane, z0: z, z1: z + len, y0: 0, y1: topY, topY, passed: false, vel: -18, warned: false });
 }
 
 /* coins: saare ek hi draw call mein (InstancedMesh) */
@@ -1817,12 +1817,12 @@ function spawnPattern(z) {
   const free = pick(lanes);
   const others = lanes.filter((l) => l !== free);
   const roll = Math.random();
-  const diff = clamp(G.distance / 2200, 0, 1);
+  const diff = clamp(G.distance / 2600, 0, 1);
   if (G.distance > 70 && Math.random() < 0.13) {
     // teeno lane mein seedhi sikke ki lines, kabhi ant mein chaabi wala box
     [0, 1, 2].forEach((l) => spawnCoins(l, z, 9, 0.85, false));
     if (Math.random() < 0.45) spawnPower(free, z + 19, 'box');
-    return 36;
+    return 44;
   }
   if (roll < 0.16 && G.distance > 160) {
     // parked train + ramp in one lane, jump/slide obstacles elsewhere
@@ -1831,46 +1831,46 @@ function spawnPattern(z) {
     spawnCoins(tl, z + 9, 8, o.topY + 0.85, false);
     others.filter((l) => l !== tl).forEach((l) => { if (Math.random() < 0.8) (Math.random() < 0.5 ? makeBarrier : makeSign)(l, z + rand(2, 10)); });
     if (Math.random() < 0.7) spawnCoins(free === tl ? others[0] : free, z, 6, 0.85, false);
-    return 46 + diff * 6;
+    return 56 + diff * 6;
   }
   if (roll < 0.30 && G.distance > 260) {
     // oncoming train — keep other lanes clear nearby, coins reward the brave lane next to it
     const tl = pick(lanes);
-    makeOncomingTrain(tl, z + 95);
+    makeOncomingTrain(tl, z + 115);
     const rewardLane = tl === 1 ? pick([0, 2]) : 1;
     spawnCoins(rewardLane, z + 6, 7, 0.85, false);
-    return 58; // keep the track clear while the oncoming train passes
+    return 70; // keep the track clear while the oncoming train passes
   }
   if (roll < 0.48) {
     others.forEach((l) => makeBarrier(l, z));
     spawnCoins(free, z - 3, 6, 0.85, false);
     if (Math.random() < 0.6) spawnCoins(pick(others), z - 4.2, 5, 0.8, true);
-    return rand(23, 30) - diff * 3;
+    return rand(30, 38) - diff * 3;
   }
   if (roll < 0.64) {
     others.forEach((l) => makeSign(l, z));
     spawnCoins(free, z - 3, 6, 0.85, false);
     spawnCoins(pick(others), z - 2, 4, 0.55, false);
-    return rand(23, 30) - diff * 3;
+    return rand(30, 38) - diff * 3;
   }
   if (roll < 0.80) {
     makeCrates(pick(others), z);
     makeCones(others[1], z + rand(-1, 1));
     spawnCoins(free, z - 3, 7, 0.85, false);
-    return rand(22, 29) - diff * 3;
+    return rand(29, 37) - diff * 3;
   }
   // staggered slalom
   const order = lanes.sort(() => Math.random() - 0.5);
   order.forEach((l, i) => {
     if (i === 2 && Math.random() < 0.5) return;
-    pick([makeBarrier, makeCones, makeSign])(l, z + i * 10.5);
+    pick([makeBarrier, makeCones, makeSign])(l, z + i * 13);
   });
   spawnCoins(order[2], z + 14, 6, 0.85, false);
-  return 40 - diff * 5;
+  return 50 - diff * 5;
 }
 function ensureSpawns() {
-  while (nextSpawnZ < G.z + 155) nextSpawnZ += spawnPattern(nextSpawnZ);
-  while (nextPowerZ < G.z + 155) { spawnPower(Math.floor(rand(0, 3)), nextPowerZ); nextPowerZ += rand(80, 140); }
+  while (nextSpawnZ < G.z + 190) nextSpawnZ += spawnPattern(nextSpawnZ);
+  while (nextPowerZ < G.z + 190) { spawnPower(Math.floor(rand(0, 3)), nextPowerZ); nextPowerZ += rand(80, 140); }
 }
 function cleanupEntities() {
   const behind = G.z - 26;
@@ -2303,7 +2303,7 @@ function revive() {
   hide('gameover');
   officer.group.visible = false; officer.blob.visible = false; // Sheru escapes!
   G.recoverT = 0.75; // rise smoothly from the lying pose (animateGLB)
-  G.revived = true; G.state = 'playing'; G.invuln = 3; G.speed = Math.max(13, G.speed * 0.7);
+  G.revived = true; G.state = 'playing'; G.invuln = 3; G.speed = Math.max(19, G.speed * 0.7);
   // clear danger right ahead so the revive is fair
   obstacles.forEach((o) => { if (o.z0 > G.z - 2 && o.z0 < G.z + 26 && o.type !== 'ramp') { scene.remove(o.group); o.z1 = -999; o.passed = true; } });
   Poki.gameplayStart();
@@ -2340,12 +2340,12 @@ function moveLane(dir) {
   const nl = clamp(G.lane - dir, 0, 2); // screen ka right = -x
   if (nl !== G.lane) {
     G.lane = nl; G.laneFromX = G.x; G.laneT = 0;
-    G.laneDur = clamp(3.4 / (17 + G.speed * 0.38), 0.13, 0.22);
+    G.laneDur = clamp(3.4 / (22 + G.speed * 0.45), 0.10, 0.18);
     AudioSys.lane(); if (G.hintStep === 0) { G.hintStep = 1; showHint(); }
   }
 }
 function doJump() {
-  G._grav = 26 * (1 + clamp((G.speed - 15) / 45, 0, 0.5)); G.vy = (G.sneakers > 0 ? 13.4 : 11.2) * Math.sqrt(G._grav / 26);
+  G._grav = 26 * (1 + clamp((G.speed - 22) / 55, 0, 0.6)); G.vy = (G.sneakers > 0 ? 13.4 : 11.2) * Math.sqrt(G._grav / 26);
   G.grounded = false; G.sliding = 0;
   save.stats.jumps++; AudioSys.jump();
   burst(G.x, G.y + 0.1, G.z, 8, 0xcfd8e3, 1.1, 1.2);
@@ -2452,11 +2452,11 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
 
   if (G.state === 'playing') {
     G.runTime += dt;
-    const targetSpeed = Math.min(36, G.baseSpeed + G.distance * 0.0095 + G.district * 0.9);
+    const targetSpeed = Math.min(48, G.baseSpeed + G.distance * 0.014 + G.district * 1.2);
     // Smooth sprint start: ease in over the first ~2.2s, then full speed.
-    const ease = clamp(G.runTime / 2.2, 0, 1);
+    const ease = clamp(G.runTime / 1.6, 0, 1);
     const easeK = ease * ease * (3 - 2 * ease);
-    G.speed = lerp(8.5, targetSpeed, easeK);
+    G.speed = lerp(14, targetSpeed, easeK);
     const dz = G.speed * dt;
     G.z += dz; G.distance += dz;
     G.score += dz * 2.2 * (G.double > 0 ? 2 : 1);
@@ -2653,7 +2653,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
   if (visual) {
     animateRunner(frameDt * (G.slowmo > 0 ? 0.45 : 1), t);
     updateCamera(frameDt, t);
-    const sl = G.state === 'playing' ? Math.round(clamp((G.speed - 19) / 20, 0, 0.85) * 20) / 20 : 0;
+    const sl = G.state === 'playing' ? Math.round(clamp((G.speed - 26) / 24, 0, 0.85) * 20) / 20 : 0;
     if (update._sl !== sl) { update._sl = sl; $('speed-lines').style.opacity = sl; }
   }
 }
@@ -2783,7 +2783,7 @@ function updateCamera(dt, t) {
     camera.lookAt(0.05, 1.15, G.z + 0.6);
     camera.fov = damp(camera.fov, 55, 3, dt);
   } else {
-    const targetFov = 62 + clamp((G.speed - 14) * 0.72, 0, 16);
+    const targetFov = 62 + clamp((G.speed - 20) * 0.55, 0, 18);
     camera.fov = damp(camera.fov, targetFov, 2.4, dt);
     // Critically-damped follow on separate state; shake is added only to
     // the rendered position (previously it fed back into the lerp and
@@ -2913,7 +2913,7 @@ async function boot() {
     if (G.state !== 'paused' && G.state !== 'ad') {
       // Physics substeps (anti-tunneling); visuals/animation/camera run
       // ONCE on the last substep with the full frame dt.
-      const steps = G.state === 'playing' ? clamp(Math.ceil(G.speed * dt / 0.45), 1, 4) : 1;
+      const steps = G.state === 'playing' ? clamp(Math.ceil(G.speed * dt / 0.45), 1, 6) : 1;
       for (let i = 0; i < steps; i++) update(dt / steps, i === steps - 1, dt);
     }
     syncCoins();
