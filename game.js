@@ -765,7 +765,7 @@ async function loadSheruGLB() {
       new GLTFLoader().parse(bytes.buffer, '', resolve, reject);
     });
     const model = gltf.scene;
-    model.scale.setScalar(2.0 / 1.843);
+    model.scale.setScalar(2.25 / 1.843);
     model.position.y = 0; // feet already at y=0 in the GLB
     const mats = [];
     model.traverse((o) => {
