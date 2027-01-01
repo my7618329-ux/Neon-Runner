@@ -290,6 +290,11 @@ function buildTextures() {
     grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.35, 'rgba(255,240,200,.55)'); grad.addColorStop(1, 'rgba(255,240,200,0)');
     g.fillStyle = grad; g.fillRect(0, 0, w, h);
   });
+  TEX.blob = makeTex(128, 128, (g) => { // naram kinare wali contact shadow
+    const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+    grad.addColorStop(0, 'rgba(0,0,0,.92)'); grad.addColorStop(0.55, 'rgba(0,0,0,.55)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  });
   TEX.coinFace = makeTex(128, 128, (g) => {
     g.fillStyle = '#f59e0b'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill();
     g.fillStyle = '#fbbf24'; g.beginPath(); g.arc(64, 64, 50, 0, 7); g.fill();
@@ -359,6 +364,11 @@ sun.shadow.camera.top = 28; sun.shadow.camera.bottom = -12;
 sun.shadow.camera.near = 1; sun.shadow.camera.far = 75;
 sun.shadow.bias = -0.0006;
 scene.add(sun); scene.add(sun.target);
+sun.shadow.normalBias = 0.025;
+// Sheru hamesha saaf dikhe: camera ki taraf se halki fill light (shadow nahi, sasti).
+// Raat/gufa/volcano mein zyada, din mein bahut halki. Low quality par band.
+const heroFill = new THREE.DirectionalLight(0xfff1dd, 0.35);
+scene.add(heroFill); scene.add(heroFill.target);
 // One pooled headlight spotlight for the nearest train (beams/glow do the rest — cheaper).
 const headSpots = [0].map(() => {
   const s = new THREE.SpotLight(0xfff1c4, 0, 60, 0.42, 0.55, 1.1);
@@ -547,9 +557,9 @@ function buildRunner() {
   const jacketM = runner.mats.jacket, waistM = runner.mats.cap;
   const shoeM = runner.mats.shoes, pantsM = runner.mats.pants;
   const shirtM = std({ color: 0xffffff, roughness: 0.55 });
-  const fur = std({ color: 0xf7f1e3, roughness: 0.95 });
-  const furLight = std({ color: 0xfffdf6, roughness: 0.92 });
-  const maneMats = [0xf6ecd7, 0xefe0c2, 0xe4d0a8, 0xfbf5e6].map((c) => std({ color: c, roughness: 1 }));
+  const fur = std({ color: 0xf7f1e3, roughness: 0.8, envMapIntensity: 0.4 }); // fur sheen
+  const furLight = std({ color: 0xfffdf6, roughness: 0.78, envMapIntensity: 0.45 });
+  const maneMats = [0xf6ecd7, 0xefe0c2, 0xe4d0a8, 0xfbf5e6].map((c) => std({ color: c, roughness: 0.85, envMapIntensity: 0.35 }));
   const noseM = std({ color: 0x8a4f47, roughness: 0.4 });
   const dark = std({ color: 0x17110c, roughness: 0.3 });
   const amber = std({ color: 0xe09a1e, roughness: 0.15, emissive: 0x6a3400, emissiveIntensity: 0.6 });
@@ -731,8 +741,8 @@ function buildRunner() {
   };
   runner.parts.legL = mkLeg(-1); runner.parts.legR = mkLeg(1);
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
-  const shadowBlob = new THREE.Mesh(cachedGeo('blob', () => new THREE.CircleGeometry(0.42, 14)),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
+  const shadowBlob = new THREE.Mesh(cachedGeo('blob', () => new THREE.PlaneGeometry(1.15, 1.15)),
+    new THREE.MeshBasicMaterial({ map: TEX.blob, transparent: true, opacity: 0.5, depthWrite: false }));
   shadowBlob.rotation.x = -Math.PI / 2; shadowBlob.position.y = 0.02; shadowBlob.scale.set(1, 1.15, 1);
   runner.blob = shadowBlob; scene.add(shadowBlob);
   bake(g);
@@ -799,6 +809,7 @@ async function loadSheruGLB() {
         ms.forEach((m) => {
           if (m && !mats.includes(m)) mats.push(m);
           if (m && m.map) m.map.anisotropy = Math.min(PHONE ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
+          if (m && m.isMeshStandardMaterial) { m.roughness = Math.min(Math.max(m.roughness, 0.34), 0.72); m.envMapIntensity = 0.85; } // fur/suit sheen, model waisa hi
         });
       }
     });
@@ -869,6 +880,7 @@ async function loadCrocGLB() {
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         ms.forEach((m) => {
           if (m && m.map) m.map.anisotropy = Math.min(PHONE ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
+          if (m && m.isMeshStandardMaterial) { m.roughness = Math.min(Math.max(m.roughness, 0.34), 0.72); m.envMapIntensity = 0.85; } // fur/suit sheen, model waisa hi
         });
       }
     });
@@ -1328,8 +1340,8 @@ function buildOfficer() {
   officer.parts.armL = mkArm(-1); officer.parts.armR = mkArm(1);
   officer.parts.legL = mkLeg(-1); officer.parts.legR = mkLeg(1);
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  const blob = new THREE.Mesh(cachedGeo('blob', () => new THREE.CircleGeometry(0.42, 14)),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.30, depthWrite: false }));
+  const blob = new THREE.Mesh(cachedGeo('blob', () => new THREE.PlaneGeometry(1.15, 1.15)),
+    new THREE.MeshBasicMaterial({ map: TEX.blob, transparent: true, opacity: 0.46, depthWrite: false }));
   blob.rotation.x = -Math.PI / 2; blob.position.y = 0.02;
   officer.blob = blob; scene.add(blob);
   bake(g);
@@ -1626,13 +1638,14 @@ function updateSplashes(dt) {
 
 /* ---------------- districts / day-night / weather ---------------- */
 const DISTRICTS = [
-  { name: 'Dawn Depot', goal: 500, sky: 0x2b4a8f, horizon: 0xf6a56b, fog: 0xd9a37e, sun: 0xffd9a0, sunI: 2.0, hemi: 0.8, lamp: 0.45, rain: 0, fogNear: 45, fogFar: 165 },
-  { name: 'Midday Market', goal: 650, sky: 0x2f7fd0, horizon: 0xbfe3ff, fog: 0xa8cdea, sun: 0xfff4e0, sunI: 2.7, hemi: 1.05, lamp: 0.12, rain: 0, fogNear: 55, fogFar: 190 },
-  { name: 'Rainy Rush', goal: 750, sky: 0x3d4c63, horizon: 0x8fa5ba, fog: 0x7e93a8, sun: 0xcfe0f2, sunI: 1.15, hemi: 0.75, lamp: 0.8, rain: 1, fogNear: 30, fogFar: 120 },
-  { name: 'Dusk District', goal: 850, sky: 0x2a2358, horizon: 0xff7e5f, fog: 0x8a5f7d, sun: 0xffb37a, sunI: 1.5, hemi: 0.6, lamp: 0.9, rain: 0, fogNear: 40, fogFar: 150 },
-  { name: 'Neon Night', goal: 1000, sky: 0x050818, horizon: 0x1d2a5e, fog: 0x141c3d, sun: 0x9db8ff, sunI: 0.55, hemi: 0.42, lamp: 1.25, rain: 0.35, fogNear: 34, fogFar: 135 },
+  { name: 'Dawn Depot', goal: 500, sky: 0x2b4a8f, horizon: 0xf6a56b, fog: 0xd9a37e, sun: 0xffc98a, sunI: 2.0, hemi: 0.8, lamp: 0.45, rain: 0, fogNear: 45, fogFar: 165, expoK: 1.02, sunX: -30, sunH: 13 }, // golden sunrise: neeche garam suraj
+  { name: 'Midday Market', goal: 650, sky: 0x2f7fd0, horizon: 0xbfe3ff, fog: 0xa8cdea, sun: 0xfff4e0, sunI: 2.7, hemi: 1.05, lamp: 0.12, rain: 0, fogNear: 55, fogFar: 190, expoK: 1.0, sunX: -14, sunH: 36 },
+  { name: 'Rainy Rush', goal: 750, sky: 0x3d4c63, horizon: 0x8fa5ba, fog: 0x7e93a8, sun: 0xcfe0f2, sunI: 1.15, hemi: 0.75, lamp: 0.8, rain: 1, fogNear: 30, fogFar: 120, expoK: 1.06, sunX: -18, sunH: 26 },
+  { name: 'Dusk District', goal: 850, sky: 0x2a2358, horizon: 0xff7e5f, fog: 0x8a5f7d, sun: 0xffa668, sunI: 1.5, hemi: 0.6, lamp: 0.9, rain: 0, fogNear: 40, fogFar: 150, expoK: 1.04, sunX: 28, sunH: 11 }, // golden sunset
+  { name: 'Neon Night', goal: 1000, sky: 0x050818, horizon: 0x1d2a5e, fog: 0x141c3d, sun: 0x9db8ff, sunI: 0.55, hemi: 0.42, lamp: 1.25, rain: 0.35, fogNear: 34, fogFar: 135, expoK: 1.12, sunX: 16, sunH: 24 },
 ];
-const themeTarget = { sky: new THREE.Color(), horizon: new THREE.Color(), fog: new THREE.Color(), sun: new THREE.Color(), sunI: 2, hemi: 0.85, lamp: 0.5, rain: 0, fogNear: 45, fogFar: 165 };
+const themeTarget = { sky: new THREE.Color(), horizon: new THREE.Color(), fog: new THREE.Color(), sun: new THREE.Color(), hemiSky: new THREE.Color(0xcfe6ff), hemiGnd: new THREE.Color(0x4a4238), sunI: 2, hemi: 0.85, lamp: 0.5, rain: 0, fogNear: 45, fogFar: 165, expo: 1.12, sunX: -18, sunH: 30 };
+let curSunX = -18, curSunH = 30; // smoothed sun position (golden hour transitions)
 const DIM = [1, 1, 0.82, 0.8, 0.55];
 let currentPlace = -1;
 function applyPlace(i) {
@@ -1640,11 +1653,17 @@ function applyPlace(i) {
   const p = PLACES[i], d = DISTRICTS[G.district % DISTRICTS.length], dim = DIM[G.district % DIM.length];
   themeTarget.sky.setHex(p.sky).multiplyScalar(dim); themeTarget.horizon.setHex(p.horizon).multiplyScalar(dim);
   themeTarget.fog.setHex(p.fog).multiplyScalar(dim); themeTarget.sun.setHex(p.sun);
+  // color grading: har jagah ka apna saturation + exposure + ambient rang
+  const sat = p.sat || 0;
+  themeTarget.sky.offsetHSL(0, sat, 0); themeTarget.horizon.offsetHSL(0, sat * 0.8, 0); themeTarget.fog.offsetHSL(0, sat * 0.5, 0);
+  themeTarget.expo = (p.expo || 1.12) * (d.expoK || 1);
+  themeTarget.hemiSky.setHex(p.hemiSky || 0xcfe6ff); themeTarget.hemiGnd.setHex(p.hemiGnd || 0x4a4238);
+  themeTarget.sunX = d.sunX ?? -18; themeTarget.sunH = d.sunH ?? 30;
   themeTarget.sunI = p.sunI * dim; themeTarget.hemi = p.hemi * (0.5 + 0.5 * dim); themeTarget.lamp = d.lamp;
   themeTarget.rain = p.snow ? 0 : p.dry ? 0 : d.rain; // barf wali jagah par baarish nahi, barf girti hai
   themeTarget.fogNear = p.fogNear; themeTarget.fogFar = p.fogFar;
   // patton ka rang jagah ke hisaab se: jungle hare, sheher gulabi pankhudi, registan dhool
-  leafPts.material.color.setHex(i === 5 ? 0xd9b878 : (i === 2 || i === 3 || i === 7) ? 0xf6a8c8 : 0x7bc950);
+  leafPts.material.color.setHex(i === 5 ? 0xd9b878 : i === 8 ? 0xff8a3c : (i === 2 || i === 3 || i === 7 || i === 10) ? 0xf6a8c8 : 0x7bc950); // volcano=angaare
   weatherPlaceCheck();
 }
 function applyDistrictTheme() { applyPlace(placeAt(G.z + 40)); }
@@ -1679,6 +1698,7 @@ function weatherAllowed(name) {
   if (!p) return true;
   if (currentPlace === 4) return name === 'foggy' || name === 'cloudy'; // gufa mein baarish/barf/bijli nahi
   if (p.dry && name === 'snowy') return false; // registan mein barf nahi
+  if (currentPlace === 8 && (name === 'rainy' || name === 'stormy')) return false; // volcano par baarish nahi
   return true;
 }
 function setWeather(name, announce) {
@@ -1693,6 +1713,8 @@ function pickWeather() {
   if (p && p.snow) pool = ['snowy', 'snowy', 'cloudy', 'foggy'];
   else if (currentPlace === 4) pool = ['foggy', 'cloudy'];
   else if (currentPlace === 5) pool = ['sunny', 'sunny', 'cloudy', 'foggy'];
+  else if (currentPlace === 8) pool = ['cloudy', 'foggy', 'sunny']; // volcano: baarish/barf nahi
+  else if (currentPlace === 10) pool = ['foggy', 'cloudy', 'rainy', 'foggy']; // neon raat
   else pool = DISTRICT_WEATHER[G.district % DISTRICT_WEATHER.length];
   const opts = pool.filter((w) => w !== WX.name && weatherAllowed(w));
   if (opts.length) setWeather(pick(opts), true);
@@ -1701,7 +1723,7 @@ function weatherPlaceCheck() { // jagah badli aur mausam wahan mumkin nahi -> ba
   if (currentPlace >= 0 && !weatherAllowed(WX.name)) pickWeather();
 }
 /* badal (sprites) + geeli sadak ki chamak + barf ki safed parat: lazy build */
-let cloudGroup = null, cloudMat = null, wetPlane = null, snowPlane = null;
+let cloudGroup = null, cloudMat = null, wetPlane = null, snowPlane = null, wetStreak = null;
 const cloudData = [];
 function buildWeatherFX() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 128;
@@ -1728,6 +1750,9 @@ function buildWeatherFX() {
     m.rotation.x = -Math.PI / 2; m.renderOrder = 2; scene.add(m); return m;
   };
   wetPlane = mkPlane(0x9fd2f2, THREE.AdditiveBlending); wetPlane.position.y = 0.045;
+  wetStreak = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 150),
+    new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0xcfe8ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  wetStreak.rotation.x = -Math.PI / 2; wetStreak.position.y = 0.06; wetStreak.renderOrder = 3; scene.add(wetStreak);
   snowPlane = mkPlane(0xf4f9ff); snowPlane.position.y = 0.055; snowPlane.renderOrder = 3;
 }
 const _wxGray = new THREE.Color(0x72808f), _wxWhite = new THREE.Color(0xffffff);
@@ -1772,7 +1797,9 @@ function updateWeather(dt, t) {
   // geeli sadak ki chamak + barf ki parat (hero ke saath chalti hain)
   const p = PLACES[currentPlace];
   wetPlane.visible = WX.wetCur > 0.03;
-  if (wetPlane.visible) { wetPlane.material.opacity = 0.15 * WX.wetCur; wetPlane.position.z = G.z + 52; }
+  if (wetPlane.visible) { wetPlane.material.opacity = 0.22 * WX.wetCur; wetPlane.position.z = G.z + 52; }
+  wetStreak.visible = wetPlane.visible && save.settings.quality !== 'low';
+  if (wetStreak.visible) { wetStreak.material.opacity = 0.20 * WX.wetCur; wetStreak.position.z = G.z + 52; }
   const snowGround = (p && p.snow) ? 0.42 : (p && p.dry) ? 0 : WX.cur.snowG * 0.5;
   snowPlane.visible = snowGround > 0.03;
   if (snowPlane.visible) { snowPlane.material.opacity = snowGround; snowPlane.position.z = G.z + 52; }
@@ -1803,6 +1830,15 @@ function updateTheme(dt) {
   sun.color.lerp(themeTarget.sun, t);
   sun.intensity = lerp(sun.intensity, themeTarget.sunI * w.sunK + WX.flash * 7, t);
   hemi.intensity = lerp(hemi.intensity, themeTarget.hemi * w.hemiK + WX.flash * 2.6, t);
+  hemi.color.lerp(themeTarget.hemiSky, t); hemi.groundColor.lerp(themeTarget.hemiGnd, t);
+  renderer.toneMappingExposure = lerp(renderer.toneMappingExposure, themeTarget.expo * (1 - w.dark * 0.06), t);
+  curSunX = damp(curSunX, themeTarget.sunX, 0.4, dt); curSunH = damp(curSunH, themeTarget.sunH, 0.4, dt);
+  // hero fill: andhere mein Sheru saaf dikhe (raat/gufa/volcano/neon)
+  const fillT = 0.22 + clamp(themeTarget.lamp, 0, 1.3) * 0.55 + (currentPlace === 4 || currentPlace === 8 || currentPlace === 10 ? 0.35 : 0);
+  heroFill.intensity = lerp(heroFill.intensity, fillT, t);
+  heroFill.color.copy(themeTarget.sun).lerp(_wxWhite, 0.45);
+  heroFill.position.set(G.x + 6, 7, G.z - 9);
+  heroFill.target.position.set(G.x, 1.2, G.z + 2);
   const dry = p && (p.dry || currentPlace === 4);
   const rainT = dry ? 0 : Math.max(themeTarget.rain, w.rain);
   rainAmount = lerp(rainAmount, rainT, t);
@@ -1810,7 +1846,7 @@ function updateTheme(dt) {
   snowAmount = lerp(snowAmount, snowT, t);
   MAT.puddle.opacity = 0.3 + WX.wetCur * 0.6;
   const lampEff = clamp(themeTarget.lamp + w.lamp * 0.65, 0, 1.6);
-  if (Math.abs((updateTheme._lamp ?? -1) - lampEff) > 0.02) { updateTheme._lamp = lampEff; lampGlows.forEach((gl) => { gl.material.opacity = 0.5 * lampEff; }); }
+  if (Math.abs((updateTheme._lamp ?? -1) - lampEff) > 0.02) { updateTheme._lamp = lampEff; lampGlows.forEach((gl) => { gl.material.opacity = 0.68 * lampEff; }); }
   MAT.beam.opacity = 0.07 + lampEff * 0.11;
 }
 
@@ -1838,6 +1874,12 @@ function applyQuality() {
   renderer.setPixelRatio(Math.max(0.55, Math.min(dpr, cap) * renderScale));
   const shadows = q === 'high' || q === 'medium' || (q === 'auto' && !PHONE);
   headSpots.forEach((s) => { s.visible = q === 'high'; });
+  heroFill.visible = q !== 'low'; // Low: ek light kam, sabse tez
+  const shadowType = (q === 'high' || q === 'medium') ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  if (renderer.shadowMap.type !== shadowType) {
+    renderer.shadowMap.type = shadowType;
+    scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+  }
   lampGlows.forEach((g) => { g.visible = q !== 'low'; g.material.visible = q !== 'low'; });
   if (renderer.shadowMap.enabled !== shadows) {
     renderer.shadowMap.enabled = shadows;
@@ -2350,8 +2392,8 @@ function updateGhost(dt, t) {
     if (c.name === 'legR' || c.name === 'armL') c.rotation.x = -sw;
   });
 }
-/* ambient birds + waterfall */
-let birds = null, waterfall = null;
+/* ambient birds + waterfall + fish + tree monkeys */
+let birds = null, waterfall = null, fishes = null, treeMonkeys = null;
 function buildAmbient() {
   birds = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({ color: 0x1f2937, side: THREE.DoubleSide });
@@ -2375,6 +2417,29 @@ function buildAmbient() {
     new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false }));
   waterfall.position.set(-16, 7, 80); waterfall.rotation.y = Math.PI / 2.6;
   scene.add(waterfall);
+  // nadi mein uchhalti machhliyan (river place)
+  fishes = new THREE.Group();
+  const fishMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
+  const fishMat2 = new THREE.MeshLambertMaterial({ color: 0x38bdf8 });
+  for (let i = 0; i < 6; i++) {
+    const f = new THREE.Group();
+    const body = new THREE.Mesh(cachedGeo('fishBody', () => new THREE.SphereGeometry(0.32, 8, 6)), i % 2 ? fishMat : fishMat2);
+    body.scale.set(0.55, 0.8, 1.7); f.add(body);
+    const tailF = new THREE.Mesh(cachedGeo('fishTail', () => new THREE.ConeGeometry(0.24, 0.45, 4)), i % 2 ? fishMat : fishMat2);
+    tailF.position.z = -0.68; tailF.rotation.x = -Math.PI / 2; tailF.scale.x = 0.35; f.add(tailF);
+    f.userData = { side: i % 2 ? 1 : -1, x: rand(11, 22), ph: rand(0, 6.28), sp: rand(0.5, 0.9), off: rand(0, 90) };
+    fishes.add(f);
+  }
+  scene.add(fishes);
+  // pedon par kudte bandar (forest / temple)
+  treeMonkeys = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const m = buildAnimal('monkey', false);
+    m.scale.setScalar(0.55);
+    m.userData.tree = { side: i % 2 ? 1 : -1, ph: rand(0, 6.28), off: i * 34 + rand(0, 12) };
+    treeMonkeys.add(m);
+  }
+  scene.add(treeMonkeys);
 }
 function updateAmbient(dt, t) {
   if (!birds) buildAmbient();
@@ -2393,6 +2458,25 @@ function updateAmbient(dt, t) {
     waterfall.position.z = G.z + 78;
     waterfall.material.map.offset.y -= dt * 0.9;
   }
+  const lowQ = save.settings.quality === 'low';
+  fishes.visible = !lowQ && currentPlace === 6;
+  if (fishes.visible) fishes.children.forEach((f) => {
+    const u = f.userData, cyc = (t * u.sp + u.ph) % 1; // 0..1 uchhaal ka chakkar
+    const jump = Math.sin(cyc * Math.PI);
+    f.position.set(u.side * u.x, -3.35 + jump * 1.9, G.z + 14 + ((u.off + t * 2) % 95));
+    f.rotation.x = (0.5 - cyc) * 1.5;
+    f.rotation.y = u.side > 0 ? 0.25 : -0.25;
+    f.visible = cyc > 0.04 && cyc < 0.96;
+  });
+  treeMonkeys.visible = !lowQ && (currentPlace === 1 || currentPlace === 9);
+  if (treeMonkeys.visible) treeMonkeys.children.forEach((m) => {
+    const u = m.userData.tree;
+    const hop = Math.abs(Math.sin(t * 2.6 + u.ph));
+    m.position.set(u.side * (7.6 + Math.sin(t * 0.7 + u.ph) * 1.1), 3.1 + hop * 0.85, G.z + 16 + ((u.off + t * 1.5) % 85));
+    m.rotation.y = u.side > 0 ? -0.7 : 0.7;
+    m.userData.legs.forEach((l, j) => { l.rotation.x = Math.sin(t * 7 + u.ph + (j % 2) * Math.PI) * 0.7; });
+    m.userData.tail.rotation.z = Math.sin(t * 4 + u.ph) * 0.6;
+  });
 }
 
 /* ---------------- UI panels ---------------- */
@@ -3175,7 +3259,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
   // recycle environment, follow with sky/sun (visual frame only)
   if (visual) recycleTrack();
   sky.position.z = G.z + 40;
-  sun.position.set(G.x - 18, 30, G.z - 12);
+  sun.position.set(G.x + curSunX, curSunH, G.z - 12);
   sun.target.position.set(G.x, 0, G.z + 18);
   // headlight spotlights -> nearest train fronts ahead
   let nearest = null;
@@ -3249,7 +3333,7 @@ function animateRunner(dt, t) {
   runner.blob.position.set(G.x, (G._ground || 0) + 0.03, G.z);
   const blobScale = clamp(1 - G.y * 0.12, 0.45, 1);
   runner.blob.scale.set(blobScale, blobScale * 1.15, 1);
-  runner.blob.material.opacity = 0.32 * blobScale;
+  runner.blob.material.opacity = 0.52 * blobScale;
   if (G.squash > 0) G.squash -= dt * 2.4;
   G.squashCur = damp(G.squashCur || 0, Math.max(0, G.squash), 18, dt);
   const sq = 1 - G.squashCur * 0.55;
@@ -3393,7 +3477,7 @@ const ANIMAL_DEFS = {
   tiger:{c:0xf59e0b,c2:0x111827,s:1,neck:.3,legs:.7,stripes:1}, cheetah:{c:0xfbbf24,c2:0x78350f,s:.95,neck:.35,legs:.8,spots:1},
   wolf:{c:0x6b7280,c2:0xd1d5db,s:.9,neck:.3,legs:.7}, lion:{c:0xd9a05b,c2:0x92400e,s:1.05,neck:.3,legs:.72,mane:1},
 };
-const PLACE_ANIMALS = [['rabbit','deer'],['deer','monkey','rabbit'],['monkey','rabbit'],['monkey','rabbit'],['rabbit'],['zebra','giraffe','elephant'],['deer','elephant','monkey'],['rabbit','monkey']];
+const PLACE_ANIMALS = [['rabbit','deer'],['deer','monkey','rabbit'],['monkey','rabbit'],['monkey','rabbit'],['rabbit'],['zebra','giraffe','elephant'],['deer','elephant','monkey'],['rabbit','monkey'],['rabbit'],['monkey','deer','elephant'],['rabbit']];
 const _megaMats=new Map(); function megaMat(c){ let m=_megaMats.get(c); if(!m){ m=new THREE.MeshLambertMaterial({color:c}); _megaMats.set(c,m);} return m; }
 function buildAnimal(species, golden){
   const d = ANIMAL_DEFS[species] || ANIMAL_DEFS.deer;
@@ -3421,6 +3505,9 @@ function buildAnimal(species, golden){
   });
   const tail=new THREE.Mesh(cachedGeo('aniTail',()=>new THREE.CylinderGeometry(.035,.06,.8,6)),mat2);
   tail.position.set(0,1.05,-.85); tail.rotation.x=.8; g.add(tail);
+  const blob=new THREE.Mesh(cachedGeo('aniBlob',()=>new THREE.PlaneGeometry(1.5,2.1)),
+    shared('aniBlobMat',()=>new THREE.MeshBasicMaterial({map:TEX.blob,transparent:true,opacity:.42,depthWrite:false})));
+  blob.rotation.x=-Math.PI/2; blob.position.y=.03; g.add(blob);
   g.scale.setScalar(d.s); g.userData={species,neck,head,legs,tail,golden:!!golden,ph:rand(0,6.28),state:'graze',vx:0,bonusDone:false};
   return g;
 }
@@ -3495,6 +3582,9 @@ function buildBossCroc(tint,scale){
     const leg=new THREE.Mesh(cachedGeo('bossLeg',()=>new THREE.CylinderGeometry(.34,.26,1.15,8)),mat); leg.position.set(s*.55,.55,0); g.add(leg); });
   const tail=new THREE.Mesh(cachedGeo('bossTail',()=>new THREE.CylinderGeometry(.12,.48,2.6,8)),mat); tail.position.set(0,.75,-1.7); tail.rotation.x=1.15; g.add(tail);
   for(let i=0;i<6;i++){ const spike=new THREE.Mesh(cachedGeo('bossSpike',()=>new THREE.ConeGeometry(.16,.5,6)),dark); spike.position.set(0,2.85-i*.32,-.55-i*.28); g.add(spike); }
+  const blob=new THREE.Mesh(cachedGeo('bossBlob',()=>new THREE.PlaneGeometry(3.4,3.4)),
+    shared('aniBlobMat',()=>new THREE.MeshBasicMaterial({map:TEX.blob,transparent:true,opacity:.42,depthWrite:false})));
+  blob.rotation.x=-Math.PI/2; blob.position.y=.04; g.add(blob);
   g.scale.setScalar(scale); g.userData={head,jaw,tail}; return g;
 }
 const BOSS_TINTS=[0x2f9e44,0xb45309,0x7dd3fc,0x166534,0x581c87];
@@ -3625,11 +3715,11 @@ const STORY_WORLDS=[
  {name:'🌴 Green Jungle',place:1,desc:'Jungle mein Sheru ka safar shuru!'},
  {name:'🏔️ Snow Mountains',place:0,desc:'Barfili chotiyon par daud!'},
  {name:'🏜️ Burning Desert',place:5,desc:'Garam registan, tez daud!'},
- {name:'🏛️ Ancient Temple',place:3,desc:'Purani galiyon mein khazana chhupa hai!'},
+ {name:'🏛️ Ancient Temple',place:9,desc:'Purane mandir mein khazana chhupa hai!'},
  {name:'🌑 Dark Forest',place:4,desc:'Andheri gufa se niklo!'},
  {name:'🌉 Waterfall Valley',place:6,desc:'Nadi aur jharne ke saath daud!'},
- {name:'🌋 Volcano World',place:7,desc:'Factory ki aag se bacho!'},
- {name:'🌃 Futuristic Neon City',place:2,desc:'Neon sheher ki final daud!'},
+ {name:'🌋 Volcano World',place:8,desc:'Lava ki naaliyon se bacho!'},
+ {name:'🌃 Futuristic Neon City',place:10,desc:'Neon sheher ki final daud!'},
 ];
 function storyMission(w,i){
   const types=[{k:'distance',label:'m daudo',t:400+i*180+w*120},{k:'coins',label:'coins lo',t:25+i*12+w*8},{k:'score',label:'score banao',t:1500+i*700+w*500}];

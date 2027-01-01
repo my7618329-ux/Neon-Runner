@@ -6,14 +6,17 @@ export const SEGS_PER_PLACE = 6;          // 6 x 40m = har location 240m
 export const TRAIN_TOP = 3.52;
 
 export const PLACES = [
-  { name: '🏔️ Snow Mountains', sky: 0x5b86c4, horizon: 0xdcecfa, fog: 0xc9dcef, sun: 0xf2f7ff, sunI: 2.1, hemi: 1.1, fogNear: 50, fogFar: 175, ground: 0xeef4fb, bed: 0xdfe8f2, snow: true },
-  { name: '🌲 Green Forest', sky: 0x4a8fd0, horizon: 0xcdeccb, fog: 0x9cc7a0, sun: 0xfff0c8, sunI: 2.3, hemi: 0.95, fogNear: 40, fogFar: 155, ground: 0x3f7a34, bed: 0xc2b59a },
-  { name: '🏙️ Neon City', sky: 0x2b4a8f, horizon: 0xf6a56b, fog: 0xd9a37e, sun: 0xffd9a0, sunI: 2.0, hemi: 0.85, fogNear: 45, fogFar: 165, ground: 0x454b57, bed: 0xffffff },
-  { name: '🏘️ Purani Galiyan', sky: 0x4f86c9, horizon: 0xffd9a8, fog: 0xd8b48c, sun: 0xffd49a, sunI: 2.1, hemi: 0.9, fogNear: 38, fogFar: 140, ground: 0x8a6f58, bed: 0xe6d2bd },
-  { name: '🕳️ Dark Cave', sky: 0x07060c, horizon: 0x1a1020, fog: 0x17111f, sun: 0xaa8cff, sunI: 0.9, hemi: 0.75, fogNear: 28, fogFar: 115, ground: 0x2a2430, bed: 0x8d8498, dry: true },
-  { name: '🏜️ Desert', sky: 0x3b8ad8, horizon: 0xffe1a6, fog: 0xecc88a, sun: 0xfff0c0, sunI: 2.8, hemi: 1.0, fogNear: 55, fogFar: 190, ground: 0xd9ac62, bed: 0xf0cc90, dry: true },
-  { name: '🌉 River Bridge', sky: 0x2f79c8, horizon: 0xc4ecff, fog: 0xa9d6ee, sun: 0xfff6dd, sunI: 2.5, hemi: 1.05, fogNear: 55, fogFar: 190, ground: null, bed: 0xd8d8d8 },
-  { name: '🏭 Station & Factory', sky: 0x506684, horizon: 0xf0b98a, fog: 0xb59a8a, sun: 0xffd2a0, sunI: 1.8, hemi: 0.9, fogNear: 42, fogFar: 155, ground: 0x55524e, bed: 0xbfb6ad },
+  { name: '🏔️ Snow Mountains', sky: 0x5b86c4, horizon: 0xdcecfa, fog: 0xc9dcef, sun: 0xf2f7ff, sunI: 2.1, hemi: 1.1, fogNear: 50, fogFar: 175, ground: 0xeef4fb, bed: 0xdfe8f2, snow: true , expo: 1.16, sat: 0.05, hemiSky: 0xdceeff, hemiGnd: 0x8fa8c4 },
+  { name: '🌲 Green Forest', sky: 0x4a8fd0, horizon: 0xcdeccb, fog: 0x9cc7a0, sun: 0xfff0c8, sunI: 2.3, hemi: 0.95, fogNear: 40, fogFar: 155, ground: 0x3f7a34, bed: 0xc2b59a , expo: 1.13, sat: 0.10, hemiSky: 0xcfe8ff, hemiGnd: 0x2e5c2a },
+  { name: '🏙️ Neon City', sky: 0x2b4a8f, horizon: 0xf6a56b, fog: 0xd9a37e, sun: 0xffd9a0, sunI: 2.0, hemi: 0.85, fogNear: 45, fogFar: 165, ground: 0x454b57, bed: 0xffffff , expo: 1.10, sat: 0.12, hemiSky: 0xbfd4ff, hemiGnd: 0x3a3040 },
+  { name: '🏘️ Purani Galiyan', sky: 0x4f86c9, horizon: 0xffd9a8, fog: 0xd8b48c, sun: 0xffd49a, sunI: 2.1, hemi: 0.9, fogNear: 38, fogFar: 140, ground: 0x8a6f58, bed: 0xe6d2bd , expo: 1.12, sat: 0.09, hemiSky: 0xffe2bc, hemiGnd: 0x6b4a30 },
+  { name: '🕳️ Dark Cave', sky: 0x07060c, horizon: 0x1a1020, fog: 0x17111f, sun: 0xaa8cff, sunI: 0.9, hemi: 0.75, fogNear: 28, fogFar: 115, ground: 0x2a2430, bed: 0x8d8498, dry: true , expo: 1.20, sat: 0.14, hemiSky: 0x8f7dff, hemiGnd: 0x1c1426 },
+  { name: '🏜️ Desert', sky: 0x3b8ad8, horizon: 0xffe1a6, fog: 0xecc88a, sun: 0xfff0c0, sunI: 2.8, hemi: 1.0, fogNear: 55, fogFar: 190, ground: 0xd9ac62, bed: 0xf0cc90, dry: true , expo: 1.08, sat: 0.07, hemiSky: 0xd8ecff, hemiGnd: 0xc98f4e },
+  { name: '🌉 River Bridge', sky: 0x2f79c8, horizon: 0xc4ecff, fog: 0xa9d6ee, sun: 0xfff6dd, sunI: 2.5, hemi: 1.05, fogNear: 55, fogFar: 190, ground: null, bed: 0xd8d8d8 , expo: 1.14, sat: 0.09, hemiSky: 0xd4f0ff, hemiGnd: 0x2e6b6b },
+  { name: '🏭 Station & Factory', sky: 0x506684, horizon: 0xf0b98a, fog: 0xb59a8a, sun: 0xffd2a0, sunI: 1.8, hemi: 0.9, fogNear: 42, fogFar: 155, ground: 0x55524e, bed: 0xbfb6ad , expo: 1.06, sat: 0.04, hemiSky: 0xc4cfe0, hemiGnd: 0x4a3c30 },
+  { name: '🌋 Volcano World', sky: 0x2a1220, horizon: 0xff7a3c, fog: 0x6b3428, sun: 0xffb37a, sunI: 1.7, hemi: 0.65, fogNear: 36, fogFar: 145, ground: 0x2b2326, bed: 0x4a3a36, dry: true, expo: 1.05, sat: 0.12, hemiSky: 0xff9a6b, hemiGnd: 0x2a1410 },
+  { name: '🏛️ Ancient Temple', sky: 0x3f7fc4, horizon: 0xffe3b0, fog: 0xd8c49a, sun: 0xffe0ae, sunI: 2.4, hemi: 0.95, fogNear: 42, fogFar: 160, ground: 0x7d8a4a, bed: 0xcbb98f, expo: 1.14, sat: 0.08, hemiSky: 0xcfe6ff, hemiGnd: 0x6b5a38 },
+  { name: '🌃 Futuristic Neon City', sky: 0x070b2e, horizon: 0x3b1d6e, fog: 0x1c1a4a, sun: 0x8fd8ff, sunI: 0.8, hemi: 0.55, fogNear: 36, fogFar: 150, ground: 0x161a2e, bed: 0x9aa8d8, expo: 1.18, sat: 0.16, hemiSky: 0x5a7dff, hemiGnd: 0x1a1030 },
 ];
 
 export function createWorld(env) {
@@ -214,6 +217,10 @@ export function createWorld(env) {
         k.cyl('#9aa4b2', x, h + 2, z, 0.08, 3, 6);
       }
       lampPost(g, k, side, v ? -6 : 14);
+      const neon = kit();
+      [-16, -4, 8].forEach((z, i) => neon.box(i % 2 ? '#22d3ee' : '#f472b6', side * 6.82, 5.6, z, 0.1, 0.14, 7));
+      neon.box('#facc15', side * 6.82, 1.1, 2, 0.1, 0.12, 30);
+      g.add(neon.build(glowing()));
     },
     // 3 purani galiyan
     (g, k, side, v) => {
@@ -281,6 +288,9 @@ export function createWorld(env) {
       }
       [-10, 10].forEach((z) => k.box('#7c7f86', side * 4.6, -2, z, 1.4, 3.4, 1.8));
       for (let i = 0; i < 6; i++) k.rock('#6f746b', side * rand(10, 30), -3, rand(-18, 18), rand(1, 3), rand(0.6, 1.6), rand(1, 3));
+      const glint = kit(); // paani par suraj ki chamak (fake reflection streaks)
+      for (let i = 0; i < 9; i++) glint.box(i % 3 ? '#bfe9ff' : '#ffffff', side * rand(9, 34), -3.06, rand(-19, 19), rand(1.2, 3.4), 0.04, 0.22);
+      g.add(glint.build(glowing()));
       if (v && side > 0) { k.box('#7a4a2b', 17, -2.8, 4, 2, 0.8, 5); k.cyl('#e5e7eb', 17, -1, 4, 0.06, 3, 6); k.cone('#f8fafc', 17, -0.6, 4.8, 0.9, 2.4, 3); }
       for (let i = 0; i < 2; i++) {
         k.ball('#3e8a45', side * 58, -3, -10 + i * 22, 30, rand(12, 20), 30);
@@ -308,6 +318,81 @@ export function createWorld(env) {
       k.cyl('#cbd5e1', x, 3.2, 10, 3.2, 6.4, 14); k.ball('#94a3b8', x, 6.4, 10, 6.4, 2, 6.4);
       lampPost(g, k, side, v ? -6 : 14);
     },
+    // 8 volcano world: lava channels, glowing cracks, dead trees
+    (g, k, side, v) => {
+      for (let i = 0; i < 7; i++) k.rock(pick(['#33262b', '#241a1f', '#40303a']), side * rand(5.2, 14), rand(0, 0.6), -18 + i * 6 + rand(-2, 2), rand(1.2, 3.2), rand(0.8, 2.2), rand(1.2, 3));
+      for (let i = 0; i < 3; i++) { // jale hue ped
+        const x = side * rand(6, 10), z = -14 + i * 13 + rand(-3, 3), h = rand(2.6, 4);
+        k.cyl('#1c1418', x, h / 2, z, 0.14, h, 6);
+        k.cyl('#1c1418', x + side * 0.5, h * 0.82, z, 0.07, 1.3, 5, 0, 0, side * 0.8);
+        k.cyl('#1c1418', x - side * 0.45, h * 0.7, z + 0.3, 0.06, 1.1, 5, 0, 0, side * -0.9);
+      }
+      if (v && side > 0) { // door jwalamukhi pahad
+        k.cone('#3a242c', 34, 10, -4, 17, 23, 8);
+        k.cone('#57404a', 34, 15.5, -4, 8.5, 12, 8);
+      }
+      const lava = kit();
+      lava.box('#ff5a1f', side * 6.4, 0.02, 0, 1.15, 0.07, 40);            // lava naali
+      lava.box('#ffb020', side * 6.4, 0.06, 0, 0.5, 0.05, 40);
+      for (let i = 0; i < 8; i++) lava.box(i % 2 ? '#ff7a2a' : '#ff3d00', side * rand(8, 15), 0.35, rand(-19, 19), rand(0.7, 1.8), 0.09, 0.16, 0, rand(0, 3));
+      if (v && side > 0) { lava.cone('#ff6a1f', 34, 21.6, -4, 3.4, 1.6, 8); lava.box('#ff8a2a', 29.5, 13, -4, 0.8, 13, 0.3, 0, 0, 0.42); }
+      g.add(lava.build(glowing()));
+      const fire = glowSprite(0xff7a2a, 5.5, 0.55); fire.position.set(side * 6.4, 0.9, v ? -8 : 9); g.add(fire); // lava glow hamesha (lamp list mein nahi)
+    },
+    // 9 ancient temple: stone pillars, statues, stepped pyramid, vines, torches
+    (g, k, side, v) => {
+      platform(k, side, '#b8a67e', '#8a7648');
+      for (let i = 0; i < 4; i++) {
+        const z = -15 + i * 10, x = side * 6.6;
+        k.box('#a08c60', x, 0.35, z, 1.5, 0.7, 1.5);
+        k.cyl('#c2ae80', x, 3.1, z, 0.52, 4.8, 10);
+        k.cyl('#a08c60', x, 1.15, z, 0.62, 0.35, 10); k.cyl('#a08c60', x, 5.05, z, 0.62, 0.35, 10);
+        k.box('#8a7648', x, 5.65, z, 1.6, 0.55, 1.6);
+        k.ball('#3f7a34', x + side * 0.4, rand(3.4, 5.2), z + rand(-0.4, 0.4), rand(0.7, 1.1)); // bel (vine)
+        k.cyl('#2e6b2a', x - side * 0.55, 4.2, z + 0.5, 0.05, 2.2, 5);
+      }
+      k.box('#8a7648', side * 6.6, 6.15, 0, 1.1, 0.5, 40); // upar ki beam
+      if (v) { // sher murti (statue)
+        const x = side * 5.4, z = 4;
+        k.box('#9a8a66', x, 0.5, z, 1.7, 1, 2.6);
+        k.ball('#b3a075', x, 1.55, z, 1.15, 1, 2);
+        k.ball('#b3a075', x, 2.15, z - 1.15, 0.95);
+        k.ball('#8a7648', x, 2.2, z - 1.3, 1.25, 1.15, 0.7);
+        k.cyl('#b3a075', x, 1.5, z + 1.35, 0.09, 1.3, 6, 0.9);
+      }
+      for (let i = 0; i < 5; i++) { const x = side * rand(8, 13), z = -18 + i * 9; pine(k, x, z, rand(0.9, 1.4), false); }
+      const px = side * 30; // seedhi-daar pyramid mandir (door)
+      for (let i = 0; i < 4; i++) k.box(i % 2 ? '#a8946c' : '#97855e', px, 2 + i * 3.4, v ? 6 : -8, 22 - i * 4.4, 4, 22 - i * 4.4);
+      k.box('#6b5a38', px, 16.4, v ? 6 : -8, 4.5, 3.4, 4.5);
+      [-10, 10].forEach((z) => {
+        k.cyl('#5a4632', side * 4.9, 1.5, z, 0.08, 3, 6);
+        const torch = glowSprite(0xffa03c, 2.6, 0.9); torch.position.set(side * 4.9, 3.15, z); g.add(torch);
+        env.lampGlows.push(torch);
+      });
+    },
+    // 10 futuristic neon city: holo towers, neon rings, flying cars
+    (g, k, side, v) => {
+      platform(k, side, '#232946', '#22d3ee');
+      const neon = kit();
+      for (let i = 0; i < 3; i++) {
+        const h = rand(16, 30), w = rand(5.5, 8), x = side * rand(11.5, 16.5), z = -14 + i * 14 + rand(-2, 2);
+        k.box(pick(['#141a33', '#1a2145', '#10162c']), x, h / 2, z, w, h, w);
+        k.cone('#232946', x, h + 1.6, z, w * 0.42, 3.2, 4, 0, Math.PI / 4);
+        const c = pick(['#22d3ee', '#f472b6', '#a78bfa', '#34d399']);
+        for (let y = 2.5; y < h - 1; y += 2.6) neon.box(c, x - side * (w / 2 + 0.06), y, z + rand(-w / 3, w / 3), 0.1, 0.32, rand(1.2, 2.6));
+        neon.box(c, x, h + 0.15, z, w + 0.25, 0.16, w + 0.25);
+        neon.cyl('#e0f2fe', x, h + 3.6, z, 0.09, 1.4, 6);
+      }
+      neon.box('#22d3ee', side * 7.4, 6.4, 0, 0.14, 0.14, 40);
+      neon.box('#f472b6', side * 7.4, 0.65, 0, 0.14, 0.14, 40);
+      // udti car (side mein, raaste se door)
+      const cz = v ? -9 : 11, cy = rand(8.5, 11);
+      k.ball('#2b3560', side * 9.5, cy, cz, 1.1, 0.55, 2.6);
+      neon.box('#22d3ee', side * 9.5, cy - 0.32, cz, 0.9, 0.12, 2.2);
+      neon.ball('#f8fafc', side * 9.5, cy + 0.28, cz - 0.2, 0.7, 0.4, 1.1);
+      g.add(neon.build(glowing()));
+      lampPost(g, k, side, v ? 6 : -14);
+    },
   ];
 
   // Ek 40m ka tukda: location + variant (0/1) + entrance
@@ -317,6 +402,16 @@ export function createWorld(env) {
     g.add(plane(bedMat, 11.5, 40, 0, -0.06, 0, -Math.PI / 2));
     if (P.ground !== null) [-1, 1].forEach((s) => k.box(P.ground, s * 25.75, -0.17, 0, 40, 0.2, 40));
     [-1, 1].forEach((side) => SCENERY[place](g, k, side, v));
+    // door ki parat (depth): pahad / sheher ki parchaai, dhundh mein ghulti hui
+    const SIL = [0x7d9cc4, 0x2c5c38, 0x2c3a5e, 0x8a6a52, 0x17111f, 0xc98f4e, 0x3e7a8a, 0x4a4238, 0x3a1e28, 0x6b7a4a, 0x141a4a][place];
+    const cityish = place === 2 || place === 3 || place === 7 || place === 10;
+    [-1, 1].forEach((side) => {
+      for (let i = 0; i < 3; i++) {
+        const x = side * (52 + i * 9 + (v ? 4 : 0)), z = -16 + i * 15 + (side > 0 ? 6 : 0);
+        if (cityish) { const h = 17 + ((i * 7 + v * 5 + (side > 0 ? 3 : 0)) % 16); k.box(SIL, x, h / 2 - 2, z, 11, h, 11); }
+        else { const h = 15 + ((i * 6 + v * 4 + (side > 0 ? 5 : 0)) % 13); k.cone(SIL, x, h / 2 - 2, z, h * 0.85, h, 7); }
+      }
+    });
 
     const sleepers = new THREE.InstancedMesh(cachedGeo('sleeper', () => new THREE.BoxGeometry(2.1, 0.11, 0.42)), MAT.sleeper, 3 * 26);
     const d = new THREE.Object3D(); let n = 0;
