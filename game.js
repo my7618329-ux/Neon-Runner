@@ -1028,47 +1028,48 @@ function applySheruClothes(equipped) {
   // ---- top ----
   const top = get('top');
   if (top && B.Chest) {
-    clothEllipsoid(B.Chest, top, 0, 0.02, 0, 0.238, 0.325, 0.172);
-    clothEllipsoid(B.Chest, top, 0, 0.24, 0, 0.245, 0.13, 0.165); // shoulders
+    clothEllipsoid(B.Chest, top, 0, -0.01, 0.022, 0.272, 0.365, 0.218);
+    clothEllipsoid(B.Chest, top, 0, -0.30, 0.018, 0.252, 0.205, 0.202); // belly/hem over waistcoat
+    clothEllipsoid(B.Chest, top, 0, 0.25, 0.012, 0.272, 0.145, 0.202); // shoulders
     const sleeveLen = top.style === 'tee' || top.style === 'jersey' ? 0.15
       : top.style === 'half' ? 0.20 : 0.26;
     sides.forEach((sd) => {
-      if (B[sd + 'UpperArm']) clothLimb(B[sd + 'UpperArm'], top, 0.088, -0.02, sleeveLen);
+      if (B[sd + 'UpperArm']) clothLimb(B[sd + 'UpperArm'], top, 0.102, -0.02, sleeveLen);
       if ((top.style === 'full' || top.style === 'hoodie' || top.style === 'designer') && B[sd + 'LowerArm'])
-        clothLimb(B[sd + 'LowerArm'], top, 0.072, -0.01, 0.20);
+        clothLimb(B[sd + 'LowerArm'], top, 0.086, -0.01, 0.20);
     });
     if (top.style === 'hoodie') {
       clothEllipsoid(B.Chest, top, 0, 0.30, -0.15, 0.15, 0.13, 0.09);       // hood behind neck
-      clothBox(B.Chest, top, 0, -0.16, 0.155, 0.22, 0.13, 0.045);            // kangaroo pocket
+      clothBox(B.Chest, top, 0, -0.16, 0.205, 0.24, 0.14, 0.05);             // kangaroo pocket
     }
     if (top.style === 'full' || top.style === 'designer') {
-      for (let i = 0; i < 4; i++) clothEllipsoid(B.Chest, top, 0, 0.18 - i * 0.11, 0.172 - i * 0.008, 0.016, 0.016, 0.010, 0xf8fafc);
-      clothBox(B.Chest, top, -0.13, 0.10, 0.15, 0.09, 0.10, 0.03);           // chest pocket
+      for (let i = 0; i < 4; i++) clothEllipsoid(B.Chest, top, 0, 0.18 - i * 0.11, 0.235 - i * 0.010, 0.017, 0.017, 0.012, 0xf8fafc);
+      clothBox(B.Chest, top, -0.14, 0.10, 0.205, 0.10, 0.11, 0.035);         // chest pocket
     }
   }
   // ---- bottom ----
   const bot = get('bottom');
   if (bot && B.Hips) {
-    clothEllipsoid(B.Hips, bot, 0, -0.03, 0.01, 0.205, 0.17, 0.155);
+    clothEllipsoid(B.Hips, bot, 0, -0.04, 0.015, 0.238, 0.195, 0.188);
     const shorts = bot.style === 'shorts' || bot.style === 'shortsCargo';
     sides.forEach((sd, i) => {
       const sgn = i === 0 ? 1 : -1;
-      if (B[sd + 'UpperLeg']) clothLimb(B[sd + 'UpperLeg'], bot, shorts ? 0.118 : 0.108, -0.03, shorts ? 0.24 : 0.38);
-      if (!shorts && B[sd + 'LowerLeg']) clothLimb(B[sd + 'LowerLeg'], bot, 0.088, -0.02, 0.36);
+      if (B[sd + 'UpperLeg']) clothLimb(B[sd + 'UpperLeg'], bot, shorts ? 0.142 : 0.132, -0.03, shorts ? 0.26 : 0.40);
+      if (!shorts && B[sd + 'LowerLeg']) clothLimb(B[sd + 'LowerLeg'], bot, 0.108, -0.02, 0.38);
       if ((bot.style === 'cargo' || bot.style === 'shortsCargo') && B[sd + 'UpperLeg'])
-        clothBox(B[sd + 'UpperLeg'], bot, sgn * 0.115, 0.17, 0.02, 0.045, 0.13, 0.12);
+        clothBox(B[sd + 'UpperLeg'], bot, sgn * 0.138, 0.17, 0.02, 0.05, 0.14, 0.13);
     });
-    clothBox(B.Hips, bot, 0, 0.10, 0.145, 0.30, 0.045, 0.03, bot.color2 || 0x78350f); // belt
+    clothBox(B.Hips, bot, 0, 0.10, 0.185, 0.35, 0.05, 0.035, bot.color2 || 0x78350f); // belt
   }
   // ---- shoes ----
   const shoes = get('shoes');
   if (shoes) sides.forEach((sd) => {
     if (B[sd + 'Foot']) {
-      clothEllipsoid(B[sd + 'Foot'], shoes, 0, 0.055, -0.005, 0.062, 0.145, 0.052);
-      clothBox(B[sd + 'Foot'], shoes, 0, 0.055, 0.038, 0.118, 0.285, 0.032, shoes.color2 || 0xffffff); // sole
-      clothBox(B[sd + 'Foot'], shoes, 0, -0.015, -0.045, 0.10, 0.07, 0.05, shoes.color2 || 0xffffff);  // heel tab / strap
+      clothEllipsoid(B[sd + 'Foot'], shoes, 0, 0.055, -0.012, 0.078, 0.165, 0.068);
+      clothBox(B[sd + 'Foot'], shoes, 0, 0.055, 0.045, 0.145, 0.325, 0.04, shoes.color2 || 0xffffff); // sole
+      clothBox(B[sd + 'Foot'], shoes, 0, -0.02, -0.055, 0.13, 0.085, 0.06, shoes.color2 || 0xffffff);   // heel tab / strap
     }
-    if (shoes.style === 'boots' && B[sd + 'LowerLeg']) clothLimb(B[sd + 'LowerLeg'], shoes, 0.092, 0.16, 0.20);
+    if (shoes.style === 'boots' && B[sd + 'LowerLeg']) clothLimb(B[sd + 'LowerLeg'], shoes, 0.115, 0.16, 0.22);
   });
   // ---- glasses overlay ----
   const gl = get('glasses');
@@ -1106,33 +1107,33 @@ function applySheruClothes(equipped) {
   // ---- watch / chain / backpack / scarf / cape / mask ----
   const watch = get('watch');
   if (watch && B.LeftLowerArm) {
-    const band = new THREE.Mesh(cachedGeo('clothWatch', () => new THREE.TorusGeometry(0.072, 0.020, 8, 18)), clothMat(watch));
+    const band = new THREE.Mesh(cachedGeo('clothWatch', () => new THREE.TorusGeometry(0.092, 0.022, 8, 18)), clothMat(watch));
     band.rotation.x = Math.PI / 2; band.position.y = 0.185; clothAdd(B.LeftLowerArm, band);
-    clothEllipsoid(B.LeftLowerArm, watch, 0, 0.185, -0.075, 0.038, 0.038, 0.018, watch.color2 || 0x111827);
+    clothEllipsoid(B.LeftLowerArm, watch, 0, 0.185, -0.095, 0.04, 0.04, 0.02, watch.color2 || 0x111827);
   }
   const chain = get('chain');
   if (chain && B.Neck) {
     const ring = new THREE.Mesh(cachedGeo('clothChain', () => new THREE.TorusGeometry(0.125, 0.020, 8, 24)), clothMat(chain));
     ring.rotation.x = 1.25; ring.position.set(0, 0.01, 0.035); ring.scale.y = 1.25; clothAdd(B.Neck, ring);
-    clothEllipsoid(B.Neck, chain, 0, -0.16, 0.145, 0.045, 0.055, 0.020);
+    clothEllipsoid(B.Neck, chain, 0, -0.16, 0.205, 0.045, 0.055, 0.022);
   }
   const bp = get('backpack');
   if (bp && B.Chest) {
     clothEllipsoid(B.Chest, bp, 0, 0.06, -0.225, 0.175, 0.24, 0.095);
     clothBox(B.Chest, bp, 0, -0.06, -0.315, 0.20, 0.18, 0.045, bp.color2 || bp.color);
-    [-1, 1].forEach((sgn) => clothBox(B.Chest, bp, sgn * 0.15, 0.16, 0.10, 0.055, 0.34, 0.20, bp.color2 || bp.color));
+    [-1, 1].forEach((sgn) => clothBox(B.Chest, bp, sgn * 0.16, 0.16, 0.12, 0.06, 0.36, 0.24, bp.color2 || bp.color));
   }
   const scarf = get('scarf');
   if (scarf && B.Neck) {
     const ring = new THREE.Mesh(cachedGeo('clothScarf', () => new THREE.TorusGeometry(0.135, 0.048, 10, 22)), clothMat(scarf));
     ring.rotation.x = Math.PI / 2 - 0.18; ring.position.set(0, 0.015, 0.01); clothAdd(B.Neck, ring);
-    if (B.Chest) clothBox(B.Chest, scarf, 0.06, 0.02, 0.175, 0.115, 0.34, 0.032);
+    if (B.Chest) clothBox(B.Chest, scarf, 0.06, 0.02, 0.225, 0.12, 0.36, 0.035);
   }
   const cape = get('cape');
   if (cape && B.Chest) {
-    const c = clothBox(B.Chest, cape, 0, -0.18, -0.215, 0.44, 0.85, 0.028);
+    const c = clothBox(B.Chest, cape, 0, -0.18, -0.245, 0.46, 0.88, 0.03);
     c.rotation.x = 0.10;
-    clothEllipsoid(B.Chest, cape, 0, 0.16, 0.165, 0.055, 0.055, 0.025, 0xfbbf24); // emblem
+    clothEllipsoid(B.Chest, cape, 0, 0.16, 0.225, 0.058, 0.058, 0.028, 0xfbbf24); // emblem
   }
   const mask = get('mask');
   if (mask && B.Head) {
