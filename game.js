@@ -8,7 +8,8 @@ const SAVE_KEY = 'neon-metro-runner-v1';
 const defaultSave = () => ({
   best: 0, bank: 0, outfit: 'classic', owned: ['classic'],
   sheruOwned: [], sheruEquipped: {},
-  settings: { music: 0.55, sfx: 0.8, quality: 'auto', shake: true },
+  settings: { music: 0.55, sfx: 0.8, quality: 'auto', shake: true, ghost: true },
+  weekly: null, lastSpin: '', records: [], ghost: null,
   missionsClaimed: [], achievements: [], lastDaily: '',
   stats: { coins: 0, distance: 0, jumps: 0, nearMiss: 0, powerups: 0, runs: 0, slides: 0 },
   tutorialDone: false,
@@ -21,6 +22,7 @@ try {
   save.stats = Object.assign(defaultSave().stats, save.stats || {});
   if (!Array.isArray(save.sheruOwned)) save.sheruOwned = [];
   if (!save.sheruEquipped || typeof save.sheruEquipped !== 'object') save.sheruEquipped = {};
+  if (!Array.isArray(save.records)) save.records = [];
 } catch (e) { /* storage unavailable — play session-only */ }
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 
@@ -1571,13 +1573,13 @@ const G = {
   lane: 1, x: 0, y: 0, vy: 0, z: 0, speed: 0, baseSpeed: 22.5,
   sliding: 0, grounded: true, runPhase: 0, squash: 0, lean: 0,
   score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
-  magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0,
+  magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0, boost: 0,
   revived: false, shake: 0, slowmo: 0, menuAngle: 0, intro: 0, chase: 0, catchT: 0, officerPhase: 0, inputQueue: [], coyote: 0, fastFall: false,
   fallSide: 1, stumbleT: 0, recoverT: 0,
   nearMissChain: 0, hintStep: 0, runTime: 0,
 };
 let obstacles = [], coinsArr = [], powers = [], debris = [];
-let nextSpawnZ = 55, nextPowerZ = 150;
+let nextSpawnZ = 55, nextPowerZ = 150, nextChestZ = 420;
 const coinGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.09, 16);
 
 let renderScale = 1; // auto-scaler multiplier (drops if FPS is low)
@@ -1686,6 +1688,23 @@ function makeRamp(lane, z, topY) {
   scene.add(g);
   return { group: g, type: 'ramp', lane, z0: z, z1: z + RAMP_LEN, topY, passed: true, decorative: true };
 }
+function makeSpinner(lane, z) {
+  const g = new THREE.Group();
+  g.add(cyl(0.09, 0.12, 1.5, MAT.steel, -1.05, 0.75, 0, 10));
+  const arm = new THREE.Group(); arm.position.set(-1.05, 0.95, 0); arm.name = 'arm';
+  for (let i = 0; i < 4; i++) arm.add(box(0.5, 0.34, 0.1, i % 2 ? MAT.barrierDark : MAT.barrier, 0.35 + i * 0.52, 0, 0));
+  const lamp = new THREE.Mesh(cachedGeo('blamp', () => new THREE.SphereGeometry(0.09, 10, 8)), MAT.redLamp);
+  lamp.position.set(2.15, 0, 0); arm.add(lamp); g.add(arm);
+  return addObstacle({ group: place(g, lane, z), type: 'spinner', lane, z0: z - 0.4, z1: z + 0.4, y0: 0.4, y1: 1.3, passed: false, phase: rand(0, 6.28), arm });
+}
+function makeBridge(lane, z) {
+  const g = new THREE.Group();
+  g.add(box(2.0, 0.22, 18, MAT.steel, 0, 1.09, 9, true));
+  [-0.92, 0.92].forEach((x) => g.add(box(0.09, 0.5, 18, MAT.barrier, x, 1.45, 9)));
+  for (let i = 0; i < 6; i++) g.add(box(2.0, 0.1, 0.5, MAT.barrierDark, 0, 1.22, 1.5 + i * 3));
+  const o = addObstacle({ group: place(g, lane, z), type: 'bridge', lane, z0: z, z1: z + 18, y0: 0, y1: 1.2, topY: 1.2, passed: true, decorative: true, phase: rand(0, 6.28), sink: 0 });
+  return o;
+}
 function makeParkedTrain(lane, z, withRamp) {
   const len = pick(TRAIN_LENGTHS);
   const train = place(getTrain(len, pick(LIVERIES)), lane, z + len / 2);
@@ -1734,8 +1753,9 @@ function debrisPiece() {
 const POWER_TYPES = [
   { id: 'magnet', color: '#db2777', name: 'Coin Magnet', weight: 15 },
   { id: 'shield', color: '#0284c7', name: 'Shield', weight: 13 },
-  { id: 'double', color: '#d97706', name: '2× Score', weight: 14 },
-  { id: 'sneakers', color: '#059669', name: 'Super Sneakers', weight: 14 },
+  { id: 'double', color: '#d97706', name: 'Double Coins', weight: 14 },
+  { id: 'boost', color: '#06b6d4', name: 'Super Speed', weight: 12 },
+  { id: 'sneakers', color: '#059669', name: 'Super Jump', weight: 14 },
   { id: 'jet', color: '#ef4444', name: 'Jetpack', weight: 14 },
   { id: 'star', color: '#facc15', name: 'Star', weight: 18 },
   { id: 'box', color: '#8b5cf6', name: 'Mystery Box', weight: 12 },
@@ -1761,7 +1781,7 @@ function openMysteryBox() {
   if (r < 0.4) { const n = pick([20, 30, 50]); G.coins += n; toast('🎁 Mystery Box: 🪙 +' + n); }
   else if (r < 0.65) { const n = pick([500, 1000]) * (G.double > 0 ? 2 : 1); G.score += n; toast('🎁 Mystery Box: +' + n + ' points'); }
   else {
-    const what = pick(['magnet', 'shield', 'double', 'sneakers', 'jet']);
+    const what = pick(['magnet', 'shield', 'double', 'sneakers', 'jet', 'boost']);
     toast('🎁 Mystery Box: ' + POWER_TYPES.find((p) => p.id === what).name);
     givePower(what);
   }
@@ -1771,6 +1791,7 @@ function givePower(id) {
   if (id === 'shield') G.shield = 1;
   if (id === 'double') G.double = 11;
   if (id === 'sneakers') G.sneakers = 11;
+  if (id === 'boost') { G.boost = 6; G.invuln = Math.max(G.invuln, 6); }
   if (id === 'star') { const n = 500 * (G.double > 0 ? 2 : 1); G.score += n; toast('⭐ Star bonus +' + n); }
   if (id === 'box') openMysteryBox();
   if (id === 'jet') startJet();
@@ -1824,6 +1845,13 @@ function spawnPattern(z) {
     if (Math.random() < 0.45) spawnPower(free, z + 19, 'box');
     return 44;
   }
+  if (roll < 0.08 && G.distance > 420) {
+    // moving / sinking bridge platform with coin line on top (jump on!)
+    const bl = pick(lanes); makeBridge(bl, z);
+    spawnCoins(bl, z + 2, 8, 2.05, false);
+    others.filter((l) => l !== bl).forEach((l) => { if (Math.random() < 0.7) makeBarrier(l, z + rand(4, 12)); });
+    return 58;
+  }
   if (roll < 0.16 && G.distance > 160) {
     // parked train + ramp in one lane, jump/slide obstacles elsewhere
     const tl = pick(lanes);
@@ -1858,6 +1886,12 @@ function spawnPattern(z) {
     makeCones(others[1], z + rand(-1, 1));
     spawnCoins(free, z - 3, 7, 0.85, false);
     return rand(29, 37) - diff * 3;
+  }
+  if (roll < 0.90 && G.distance > 300) {
+    // rotating barrier arm: time it or take the free lane
+    others.forEach((l) => makeSpinner(l, z));
+    spawnCoins(free, z - 3, 6, 0.85, false);
+    return rand(32, 40) - diff * 3;
   }
   // staggered slalom
   const order = lanes.sort(() => Math.random() - 0.5);
@@ -1916,6 +1950,204 @@ function checkAchievements() {
   });
 }
 
+
+/* ---------------- pro features: weekly / spin / trophies / records / ghost / chest / ambient ---------------- */
+const WEEKLY_POOL = [
+  { id: 'w_coins', name: 'Coin Rush', desc: 'Collect 400 coins this week', stat: 'coins', target: 400, reward: 200 },
+  { id: 'w_dist', name: 'Long Runner', desc: 'Run 5,000m this week', stat: 'distance', target: 5000, reward: 250 },
+  { id: 'w_jump', name: 'Jump Master', desc: 'Jump 80 times this week', stat: 'jumps', target: 80, reward: 150 },
+  { id: 'w_slide', name: 'Slide Star', desc: 'Slide 50 times this week', stat: 'slides', target: 50, reward: 150 },
+  { id: 'w_near', name: 'Daredevil Week', desc: '20 near misses this week', stat: 'nearMiss', target: 20, reward: 300 },
+  { id: 'w_power', name: 'Power Week', desc: 'Grab 20 power-ups this week', stat: 'powerups', target: 20, reward: 200 },
+];
+const weekKey = () => Math.floor(Date.now() / 604800000);
+function ensureWeekly() {
+  if (!save.weekly || save.weekly.week !== weekKey())
+    save.weekly = { week: weekKey(), base: { ...save.stats }, claimed: [] };
+  return save.weekly;
+}
+function weeklyChallenges() {
+  const k = weekKey(), out = [];
+  for (let i = 0; i < 3; i++) out.push(WEEKLY_POOL[(k + i * 2) % WEEKLY_POOL.length]);
+  return out;
+}
+const weeklyProgress = (w) => Math.max(0, Math.floor((save.stats[w.stat] || 0) - (ensureWeekly().base[w.stat] || 0)));
+function weeklyHTML() {
+  ensureWeekly();
+  return '<h3 style="margin:18px 0 6px">📅 Weekly Challenges</h3>' + weeklyChallenges().map((w) => {
+    const cur = Math.min(weeklyProgress(w), w.target), done = cur >= w.target, claimed = save.weekly.claimed.includes(w.id);
+    return `<div class="row-item"><div class="grow"><div class="name">📅 ${w.name}</div>
+      <div class="sub">${w.desc} — ${cur.toLocaleString()} / ${w.target.toLocaleString()}</div>
+      <div class="progress"><div style="width:${(cur / w.target) * 100}%"></div></div></div>
+      <button class="small-btn" data-weekly="${w.id}" ${(!done || claimed) ? 'disabled' : ''}>${claimed ? 'Claimed ✓' : 'Claim 🪙' + w.reward}</button></div>`;
+  }).join('');
+}
+const TROPHIES = [
+  { icon: '🥉', name: 'Bronze Runner', test: () => save.best >= 3000 },
+  { icon: '🥈', name: 'Silver Sprinter', test: () => save.best >= 10000 },
+  { icon: '🥇', name: 'Gold Champion', test: () => save.best >= 25000 },
+  { icon: '🏆', name: 'Coin King', test: () => save.stats.coins >= 3000 },
+  { icon: '👑', name: 'Marathon King', test: () => save.stats.distance >= 30000 },
+  { icon: '💎', name: 'Diamond Legend', test: () => save.best >= 50000 },
+];
+function trophiesHTML() {
+  return '<h3 style="margin:18px 0 6px">🏆 Trophy Collection</h3><div class="trophy-grid">' +
+    TROPHIES.map((t) => { const got = t.test();
+      return `<div class="trophy ${got ? 'got' : 'locked'}"><div class="trophy-icon">${got ? t.icon : '🔒'}</div><div>${t.name}</div></div>`; }).join('') + '</div>';
+}
+function recordsHTML() {
+  const rows = (save.records || []).map((r, i) =>
+    `<div class="row-item"><div class="grow"><div class="name">${['🥇','🥈','🥉'][i] || (i + 1) + '.'} ${r.score.toLocaleString()} points</div>
+     <div class="sub">📏 ${r.dist.toLocaleString()}m · 🪙 ${r.coins} · ${r.date}</div></div></div>`).join('');
+  return `<p class="muted">🏆 Personal best: <b>${save.best.toLocaleString()}</b> · Total runs: ${save.stats.runs} · Total distance: ${Math.floor(save.stats.distance).toLocaleString()}m</p>
+    <h3 style="margin:12px 0 6px">📋 Top Runs (is phone par)</h3>` +
+    (rows || '<p class="muted">Abhi koi record nahi — pehli daud lagao!</p>') +
+    '<p class="muted">Global leaderboard ke liye online server chahiye, isliye ye list sirf tumhare phone ki hai.</p>';
+}
+const SPIN_PRIZES = [
+  { label: '🪙50', coins: 50 }, { label: '🪙100', coins: 100 }, { label: '🎁250', coins: 250 },
+  { label: '🪙75', coins: 75 }, { label: '💎500', coins: 500 }, { label: '🪙100', coins: 100 },
+  { label: '🪙150', coins: 150 }, { label: '👑1000', coins: 1000 },
+];
+let spinAngle = 0, spinning = false;
+function spinHTML() {
+  const free = save.lastSpin !== new Date().toDateString();
+  return `<div class="spin-wrap"><div class="spin-pointer">▼</div>
+    <div id="spin-wheel" style="transform:rotate(${spinAngle}deg)">${SPIN_PRIZES.map((p, i) =>
+      `<span style="transform:rotate(${i * 45 + 22.5}deg) translateY(-92px)">${p.label}</span>`).join('')}</div></div>
+    <p class="muted" style="text-align:center">🪙 Balance: <b>${save.bank}</b> · ${free ? 'Aaj ka FREE spin ready hai!' : 'Extra spin: 🪙50'}</p>
+    <button class="big-btn gold" id="btn-spin-go" style="width:100%">${free ? '🎡 FREE SPIN' : '🎡 SPIN (🪙50)'}</button>`;
+}
+function doSpin() {
+  if (spinning) return;
+  const today = new Date().toDateString(), free = save.lastSpin !== today;
+  if (!free && save.bank < 50) { toast('🪙 Coins kam hain! Spin ke liye 🪙50 chahiye'); return; }
+  if (!free) save.bank -= 50;
+  save.lastSpin = today; persist(); spinning = true;
+  const idx = Math.floor(Math.random() * SPIN_PRIZES.length);
+  spinAngle += 360 * 6 + (360 - idx * 45 - 22.5) - (spinAngle % 360);
+  const wheel = $('spin-wheel');
+  if (wheel) wheel.style.transform = `rotate(${spinAngle}deg)`;
+  AudioSys.power();
+  setTimeout(() => {
+    spinning = false;
+    const prize = SPIN_PRIZES[idx];
+    save.bank += prize.coins; persist(); refreshMenu();
+    toast('🎡 Lucky Spin: +' + prize.coins + ' coins!');
+    AudioSys.fanfare(); checkAchievements();
+    openPanel('🎡 Lucky Spin', spinHTML(), panelReturn); wirePanel();
+  }, 3400);
+}
+/* treasure chests */
+let chests = [];
+function spawnChest(lane, z) {
+  const g = new THREE.Group();
+  g.add(box(0.95, 0.55, 0.7, MAT.crate, 0, 0.3, 0, true));
+  const lid = box(1.0, 0.28, 0.74, MAT.barrier, 0, 0.68, 0); lid.rotation.x = -0.5; g.add(lid);
+  g.add(box(0.2, 0.3, 0.1, MAT.coin, 0, 0.45, 0.38));
+  g.position.set(LANES[lane], 0, z); scene.add(g);
+  chests.push({ group: g, lane, z, taken: false });
+}
+function updateChests(dt, t) {
+  while (nextChestZ < G.z + 190) { spawnChest(Math.floor(rand(0, 3)), nextChestZ); nextChestZ += rand(320, 520); }
+  for (const c of chests) {
+    if (c.taken) continue;
+    c.group.rotation.y = Math.sin(t * 2 + c.z) * 0.25;
+    c.group.position.y = Math.abs(Math.sin(t * 3 + c.z)) * 0.12;
+    if (Math.abs(c.z - G.z) < 1.0 && Math.abs(G.x - LANES[c.lane]) < 1.05 && G.y < 2.0) {
+      c.taken = true; scene.remove(c.group);
+      const n = pick([60, 80, 100, 150]) * (G.double > 0 ? 2 : 1);
+      G.coins += n; toast('🧰 Secret Treasure! 🪙 +' + n);
+      burst(G.x, 1.1, G.z, 60, 0xfbbf24, 3, 4.5); AudioSys.fanfare();
+    }
+  }
+  chests = chests.filter((c) => !c.taken && c.z > G.z - 26);
+}
+/* ghost runner (best-run replay, translucent) */
+let ghostGroup = null;
+function buildGhost() {
+  const mat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.38, depthWrite: false });
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(cachedGeo('ghostBody', () => new THREE.SphereGeometry(0.42, 12, 10)), mat);
+  body.scale.set(0.85, 1.25, 0.7); body.position.y = 1.15; g.add(body);
+  const head = new THREE.Mesh(cachedGeo('ghostHead', () => new THREE.SphereGeometry(0.34, 12, 10)), mat);
+  head.position.y = 1.95; g.add(head);
+  const mane = new THREE.Mesh(cachedGeo('ghostMane', () => new THREE.TorusGeometry(0.36, 0.16, 8, 16)), mat);
+  mane.position.y = 1.95; g.add(mane);
+  [-0.2, 0.2].forEach((x) => {
+    const leg = new THREE.Mesh(cachedGeo('ghostLeg', () => new THREE.CylinderGeometry(0.11, 0.09, 0.85, 8)), mat);
+    leg.position.set(x, 0.45, 0); leg.name = x < 0 ? 'legL' : 'legR'; g.add(leg);
+    const arm = new THREE.Mesh(cachedGeo('ghostArm', () => new THREE.CylinderGeometry(0.09, 0.07, 0.75, 8)), mat);
+    arm.position.set(x * 2.4, 1.2, 0); arm.name = x < 0 ? 'armL' : 'armR'; g.add(arm);
+  });
+  g.visible = false; scene.add(g); ghostGroup = g;
+}
+function updateGhost(dt, t) {
+  if (!ghostGroup) buildGhost();
+  const gh = save.ghost;
+  if (G.state !== 'playing' || save.settings.ghost === false || !gh || !gh.samples || gh.samples.length < 2) {
+    ghostGroup.visible = false; return;
+  }
+  const sm = gh.samples;
+  while (G.ghostIdx < sm.length - 2 && sm[G.ghostIdx + 1][0] < G.runTime) G.ghostIdx++;
+  const a = sm[G.ghostIdx], b = sm[Math.min(G.ghostIdx + 1, sm.length - 1)];
+  const k = b[0] > a[0] ? clamp((G.runTime - a[0]) / (b[0] - a[0]), 0, 1) : 0;
+  const gz = lerp(a[1], b[1], k);
+  if (gz < G.z - 6 || gz > G.z + 55) { ghostGroup.visible = false; return; }
+  ghostGroup.visible = true;
+  ghostGroup.position.set(lerp(a[2], b[2], k), lerp(a[3], b[3], k) + Math.abs(Math.sin(t * 11)) * 0.07, gz);
+  ghostGroup.rotation.set(a[4] ? 0.7 : 0.12, 0, 0);
+  const sw = Math.sin(t * 11) * 0.75;
+  ghostGroup.children.forEach((c) => {
+    if (c.name === 'legL' || c.name === 'armR') c.rotation.x = sw;
+    if (c.name === 'legR' || c.name === 'armL') c.rotation.x = -sw;
+  });
+}
+/* ambient birds + waterfall */
+let birds = null, waterfall = null;
+function buildAmbient() {
+  birds = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: 0x1f2937, side: THREE.DoubleSide });
+  for (let i = 0; i < 7; i++) {
+    const b = new THREE.Group();
+    [-1, 1].forEach((s) => {
+      const w = new THREE.Mesh(cachedGeo('birdWing', () => new THREE.PlaneGeometry(0.85, 0.28)), mat);
+      w.position.x = s * 0.42; w.name = s < 0 ? 'wl' : 'wr'; b.add(w);
+    });
+    b.userData = { ph: rand(0, 6.28), r: rand(14, 26), h: rand(9, 15), sp: rand(0.14, 0.24) };
+    birds.add(b);
+  }
+  scene.add(birds);
+  const tex = makeTex(128, 256, (g, w, h) => {
+    g.fillStyle = '#7dd3fc'; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,255,255,.75)';
+    for (let i = 0; i < 26; i++) g.fillRect(Math.random() * w, Math.random() * h, 3, 34);
+  });
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(2, 3);
+  waterfall = new THREE.Mesh(new THREE.PlaneGeometry(7, 16),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false }));
+  waterfall.position.set(-16, 7, 80); waterfall.rotation.y = Math.PI / 2.6;
+  scene.add(waterfall);
+}
+function updateAmbient(dt, t) {
+  if (!birds) buildAmbient();
+  const showBirds = save.settings.quality !== 'low';
+  birds.visible = showBirds;
+  if (showBirds) birds.children.forEach((b) => {
+    const u = b.userData, a = t * u.sp + u.ph;
+    b.position.set(Math.cos(a) * u.r, u.h + Math.sin(t * 1.7 + u.ph) * 0.8, G.z + 42 + Math.sin(a) * u.r * 0.6);
+    b.rotation.y = -a;
+    const flap = Math.sin(t * 9 + u.ph * 3) * 0.65;
+    b.children.forEach((w) => { w.rotation.z = (w.name === 'wl' ? 1 : -1) * flap; });
+  });
+  const wet = currentPlace === 1 || currentPlace === 6; // forest / river
+  waterfall.visible = wet;
+  if (wet) {
+    waterfall.position.z = G.z + 78;
+    waterfall.material.map.offset.y -= dt * 0.9;
+  }
+}
+
 /* ---------------- UI panels ---------------- */
 let panelReturn = 'menu';
 function show(id) { $(id).classList.remove('hidden'); }
@@ -1957,6 +2189,7 @@ function missionsHTML() {
     const got = save.achievements.includes(a.id);
     return `<div class="row-item"><div class="grow"><div class="name">${got ? '🏅' : '🔒'} ${a.name}</div></div><div>${got ? 'Unlocked' : 'Locked'}</div></div>`;
   }).join('');
+  html += weeklyHTML() + trophiesHTML();
   return html;
 }
 function shopOwned(id) {
@@ -2118,6 +2351,7 @@ function settingsHTML() {
       <option value="high" ${s.quality === 'high' ? 'selected' : ''}>High (best)</option>
     </select></div>
   <div class="setting-row"><label>📷 Camera shake</label><button class="toggle" id="set-shake">${s.shake ? 'ON' : 'OFF'}</button></div>
+  <div class="setting-row"><label>👻 Ghost runner (best run)</label><button class="toggle" id="set-ghost">${s.ghost !== false ? 'ON' : 'OFF'}</button></div>
   <p class="muted">Auto quality keeps the game smooth by lowering resolution if your phone slows down.</p>`;
 }
 function howtoHTML() {
@@ -2138,6 +2372,15 @@ function howtoHTML() {
   </div>`;
 }
 function wirePanel() {
+  $('panel-body').querySelectorAll('[data-weekly]').forEach((b) => b.onclick = () => {
+    ensureWeekly(); const w = weeklyChallenges().find((x) => x.id === b.dataset.weekly);
+    if (!w || save.weekly.claimed.includes(w.id) || weeklyProgress(w) < w.target) return;
+    save.weekly.claimed.push(w.id); save.bank += w.reward; persist();
+    AudioSys.coin(); toast('📅 Weekly complete: +' + w.reward + ' coins');
+    openPanel('🎯 Missions', missionsHTML(), panelReturn); wirePanel();
+  });
+  const spinBtn = $('btn-spin-go');
+  if (spinBtn) spinBtn.onclick = doSpin;
   $('panel-body').querySelectorAll('[data-claim]').forEach((b) => b.onclick = () => {
     const m = MISSIONS.find((x) => x.id === b.dataset.claim);
     if (!m || save.missionsClaimed.includes(m.id)) return;
@@ -2193,7 +2436,8 @@ function wirePanel() {
       if (it) shopBuyItem(it);
     }
   };
-  const mus = $('set-music'), sfx = $('set-sfx'), qual = $('set-quality'), shake = $('set-shake');
+  const mus = $('set-music'), sfx = $('set-sfx'), qual = $('set-quality'), shake = $('set-shake'), ghostT = $('set-ghost');
+  if (ghostT) ghostT.onclick = () => { save.settings.ghost = save.settings.ghost === false; persist(); ghostT.textContent = save.settings.ghost ? 'ON' : 'OFF'; AudioSys.click(); };
   if (mus) mus.oninput = () => { save.settings.music = mus.value / 100; persist(); AudioSys.init(); AudioSys.applyVolumes(); };
   if (sfx) sfx.oninput = () => { save.settings.sfx = sfx.value / 100; persist(); AudioSys.init(); AudioSys.applyVolumes(); AudioSys.click(); };
   if (qual) qual.onchange = () => { save.settings.quality = qual.value; persist(); applyQuality(); toast('Graphics: ' + qual.value); };
@@ -2207,19 +2451,20 @@ function clearEntities() {
   powers.forEach((p) => release(p.group));
   debris.forEach((d) => { scene.remove(d.mesh); debrisFree.push(d.mesh); });
   obstacles = []; coinsArr = []; powers = []; debris = [];
+  chests.forEach((c) => scene.remove(c.group)); chests = [];
 }
 function resetRun() {
   clearEntities();
   Object.assign(G, {
     lane: 1, x: 0, y: 0, vy: 0, z: 0, speed: G.baseSpeed, sliding: 0, grounded: true, lean: 0, laneT: 1, laneFromX: 0, airT: 0,
     score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
-    magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0, revived: false,
+    magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0, boost: 0, revived: false, ghostRec: [], ghostIdx: 0, ghostTimer: 0,
     shake: 0, slowmo: 0, nearMissChain: 0, hintStep: 0, runTime: 0, intro: 0,
     bankedCoins: 0, bankedDistance: 0, chase: 0, catchT: 0, inputQueue: [], coyote: 0, fastFall: false, fallSide: 1, stumbleT: 0, recoverT: 0, _fallImpact: false, _caughtBanner: false,
   });
   runner.group.rotation.set(0, 0, 0); runner.group.scale.setScalar(1); runner.group.visible = true;
   layTrack();
-  nextSpawnZ = 62; nextPowerZ = 95; currentPlace = -1;
+  nextSpawnZ = 62; nextPowerZ = 95; nextChestZ = 420; currentPlace = -1;
   [0, 1, 2].forEach((l) => spawnCoins(l, 24, 7, 0.85, false));
   applyDistrictTheme(0);
   ensureSpawns();
@@ -2276,7 +2521,12 @@ function endRun() {
   save.bank += newCoins;
   save.stats.coins += newCoins; save.stats.distance += newDist;
   G.bankedCoins = G.coins; G.bankedDistance = Math.floor(G.distance);
+  save.records.push({ score: finalScore, dist: Math.floor(G.distance), coins: G.coins, date: new Date().toLocaleDateString() });
+  save.records.sort((a, b) => b.score - a.score); save.records = save.records.slice(0, 10);
+  if (isBest && G.ghostRec && G.ghostRec.length > 12) save.ghost = { score: finalScore, samples: G.ghostRec.slice(0, 900) };
+  if (ghostGroup) ghostGroup.visible = false;
   persist(); checkAchievements();
+  if (isBest && finalScore > 0) { banner('🏆 NEW RECORD!', 2400); [0xfbbf24,0x38bdf8,0xf472b6,0xa3e635].forEach((c,i)=>setTimeout(()=>burst(G.x,2.4,G.z+2,70,c,3.6,5.5),i*180)); AudioSys.fanfare(); }
   $('go-stats').innerHTML =
     `Score <b>${finalScore.toLocaleString()}</b><br>🏆 Best <b>${save.best.toLocaleString()}</b><br>` +
     `🪙 Coins <b>${G.coins}</b> &nbsp; 📏 Distance <b>${Math.floor(G.distance)}m</b><br>` +
@@ -2452,8 +2702,9 @@ function updateHUD() {
   if (G.jet > 0) chips.push('🚀 ' + Math.ceil(G.jet) + 's');
   if (G.magnet > 0) chips.push('🧲 ' + Math.ceil(G.magnet) + 's');
   if (G.shield > 0) chips.push('🛡 Shield');
-  if (G.double > 0) chips.push('⚡ 2× ' + Math.ceil(G.double) + 's');
-  if (G.sneakers > 0) chips.push('👟 ' + Math.ceil(G.sneakers) + 's');
+  if (G.double > 0) chips.push('⚡ Double Coins ' + Math.ceil(G.double) + 's');
+  if (G.sneakers > 0) chips.push('👟 Super Jump ' + Math.ceil(G.sneakers) + 's');
+  if (G.boost > 0) chips.push('🚀 Super Speed ' + Math.ceil(G.boost) + 's');
   if (G.invuln > 0) chips.push('✨ ' + Math.ceil(G.invuln) + 's');
   const chipsHtml = chips.map((c) => `<div class="power-chip">${c}</div>`).join('');
   if (hudCache.chips !== chipsHtml) { hudCache.chips = chipsHtml; $('power-timers').innerHTML = chipsHtml; }
@@ -2466,6 +2717,8 @@ function groundHeightAt() {
     if (Math.abs(G.x - LANES[o.lane]) > 1.0) continue;
     if (o.type === 'ramp' && G.z >= o.z0 - 0.4 && G.z <= o.z1) {
       ground = Math.max(ground, o.topY * clamp((G.z - o.z0) / (o.z1 - o.z0), 0, 1));
+    } else if (o.type === 'bridge' && G.z >= o.z0 && G.z <= o.z1 && Math.abs(G.x - o.group.position.x) < 1.05 && G.y > o.topY - 0.85) {
+      ground = Math.max(ground, o.topY - (o.sink || 0));
     } else if ((o.type === 'train' || o.type === 'oncoming') && G.z >= o.z0 && G.z <= o.z1 && G.y > o.topY - 0.7) {
       ground = Math.max(ground, o.topY);
     }
@@ -2491,7 +2744,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
 
   if (G.state === 'playing') {
     G.runTime += dt;
-    const targetSpeed = Math.min(48, G.baseSpeed + G.distance * 0.014 + G.district * 1.2);
+    const targetSpeed = Math.min(48, G.baseSpeed + G.distance * 0.014 + G.district * 1.2) * (G.boost > 0 ? 1.45 : 1);
     // Smooth sprint start: ease in over the first ~2.2s, then full speed.
     const ease = clamp(G.runTime / 1.6, 0, 1);
     const easeK = ease * ease * (3 - 2 * ease);
@@ -2500,7 +2753,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     G.z += dz; G.distance += dz;
     G.score += dz * 2.2 * (G.double > 0 ? 2 : 1);
     if (G.magnet > 0) G.magnet -= dt; if (G.double > 0) G.double -= dt;
-    if (G.sneakers > 0) G.sneakers -= dt; if (G.invuln > 0) G.invuln -= dt;
+    if (G.sneakers > 0) G.sneakers -= dt; if (G.invuln > 0) G.invuln -= dt; if (G.boost > 0) G.boost -= dt;
     if (G.sliding > 0) G.sliding -= dt;
     // lane + vertical physics
     const targetX = LANES[G.lane];
@@ -2549,6 +2802,13 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
         if (o.z0 > G.z && o.z0 < G.z + 60 && Math.random() < dt * 14) burst(LANES[o.lane] + pick([-0.75, 0.75]), 0.22, o.z0 + rand(1, 9), 3, 0xffb347, 1.2, 1.6);
         if (!o.warned && o.z0 - G.z < 85 && o.z0 > G.z) { o.warned = true; AudioSys.horn(); banner('🚆 TRAIN COMING!', 1100); }
       }
+      if (o.type === 'spinner' && o.arm) o.arm.rotation.z = t * 2.1 + o.phase;
+      if (o.type === 'bridge') {
+        o.group.position.x = LANES[o.lane] + Math.sin(t * 0.7 + o.phase) * 1.05;
+        const onTop = Math.abs(G.x - o.group.position.x) < 1.05 && G.z >= o.z0 && G.z <= o.z1 && G.y > o.topY - 0.4;
+        o.sink = clamp((o.sink || 0) + (onTop ? dt * 0.35 : -dt * 0.5), 0, 0.75);
+        o.group.position.y = -o.sink;
+      }
       if (o.decorative || o.passed) continue;
       const inZ = G.z > o.z0 - 0.32 && G.z < o.z1 + 0.32;
       const inLane = Math.abs(G.x - LANES[o.lane]) < 0.92;
@@ -2570,6 +2830,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
             G.score += 15; toast('📦 Smashed! +15');
           }
         }
+        else if (o.type === 'spinner') { const horiz = Math.abs(Math.cos(t * 2.1 + o.phase)) > 0.72; if (horiz && G.y < 1.05 && G.sliding <= 0) crash(); }
         else if (o.type === 'train' || o.type === 'oncoming') { if (G.y < o.topY - 0.55) crash(); }
       }
       if (!o.passed && o.z1 < G.z - 0.4) {
@@ -2597,7 +2858,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
       }
       if (dist2 < 1.15) {
         c.taken = true;
-        G.coins++; G.score += 10 * (G.double > 0 ? 2 : 1);
+        G.coins += (G.double > 0 ? 2 : 1); G.score += 10 * (G.double > 0 ? 2 : 1);
         burst(c.mesh.position.x, c.mesh.position.y, c.mesh.position.z, 8, 0xffd34d, 1.2, 2);
         AudioSys.coin();
       }
@@ -2617,8 +2878,11 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
         AudioSys.power(); checkAchievements();
       }
     }
+    G.ghostTimer -= dt;
+    if (G.ghostTimer <= 0 && G.ghostRec.length < 900) { G.ghostTimer = 0.2; G.ghostRec.push([+G.runTime.toFixed(2), +G.z.toFixed(1), +G.x.toFixed(2), +G.y.toFixed(2), G.sliding > 0 ? 1 : 0]); }
+    updateChests(dt, t);
     dustTimer -= dt;
-    if (G.grounded && dustTimer <= 0) { dustTimer = 0.14; burst(G.x, G.y + 0.06, G.z - 0.3, 2, 0xb8c4d4, 0.5, 0.7); }
+    if (G.grounded && dustTimer <= 0) { dustTimer = 0.13; G._foot = !G._foot; burst(G.x + (G._foot ? 0.22 : -0.22), G.y + 0.06, G.z - 0.35, 3, 0xcbb59a, 0.55, 0.8); }
     if (visual) { hudTimer -= frameDt; if (hudTimer <= 0) { hudTimer = 0.12; updateHUD(); } }
   }
   // debris physics (visual frame only)
@@ -2697,6 +2961,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
   }
   if (visual) {
     animateRunner(frameDt * (G.slowmo > 0 ? 0.45 : 1), t);
+    updateAmbient(frameDt, t); updateGhost(frameDt, t);
     updateCamera(frameDt, t);
     const sl = G.state === 'playing' ? Math.round(clamp((G.speed - 26) / 24, 0, 0.85) * 20) / 20 : 0;
     if (update._sl !== sl) { update._sl = sl; $('speed-lines').style.opacity = sl; }
@@ -2848,6 +3113,8 @@ function wireButtons() {
   const click = (id, fn) => $(id).addEventListener('click', () => { AudioSys.init(); fn(); });
   click('btn-missions', () => { openPanel('🎯 Missions', missionsHTML(), 'menu'); wirePanel(); AudioSys.click(); });
   click('btn-shop', () => { openShop(); AudioSys.click(); });
+  click('btn-spin', () => { openPanel('🎡 Lucky Spin', spinHTML(), 'menu'); wirePanel(); AudioSys.click(); });
+  click('btn-records', () => { openPanel('🏆 Records', recordsHTML(), 'menu'); wirePanel(); AudioSys.click(); });
   // Drag on the transparent preview area (outside the sheet) rotates Sheru 360°.
   let shopDragX = null;
   const wrap = $('panel-wrap');
