@@ -8,7 +8,7 @@ const SAVE_KEY = 'neon-metro-runner-v1';
 const defaultSave = () => ({
   best: 0, bank: 0, outfit: 'classic', owned: ['classic'],
   sheruOwned: [], sheruEquipped: {},
-  settings: { music: 0.55, sfx: 0.8, quality: 'auto', shake: true, ghost: true, camera: 'follow' },
+  settings: { music: 0.55, sfx: 0.8, quality: 'auto', shake: true, ghost: true, camera: 'follow', fps: false },
   diamonds: 0, story: { done: {} }, raceWins: 0, raceHistory: [],
   weekly: null, lastSpin: '', records: [], ghost: null,
   missionsClaimed: [], achievements: [], lastDaily: '',
@@ -323,7 +323,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x8fb4d9, 45, 165);
-const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 250);
 
 // Environment reflections (tiny procedural env scene -> PMREM)
 {
@@ -341,7 +341,7 @@ const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
 // Sky dome with vertical gradient (recoloured per district)
 const skyUniforms = { top: { value: new THREE.Color(0x2b4a8f) }, horizon: { value: new THREE.Color(0xf6a56b) } };
 const sky = new THREE.Mesh(
-  new THREE.SphereGeometry(320, 18, 10),
+  new THREE.SphereGeometry(190, 18, 10),
   new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms: skyUniforms,
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
@@ -494,7 +494,7 @@ const placeAt = (z) => placeOfSeg(Math.round(z / SEG_LEN));
 function segmentFor(k) {
   const place = placeOfSeg(k), v = Math.abs(k) % 2, entrance = k > 0 && k % SEGS_PER_PLACE === 0;
   const s = acquire('seg' + place + '.' + v + (entrance ? 'e' : ''), () => world.buildSegment(place, v, entrance));
-  s.visible = true; s.position.set(0, 0, k * SEG_LEN);
+  s.visible = true; s.position.set(0, 0, k * SEG_LEN); s.matrixAutoUpdate = false; s.updateMatrix();
   s.userData.k = k;
   scene.add(s);
   return s;
@@ -507,7 +507,7 @@ function layTrack() {
 function recycleTrack() {
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
-    s.visible = s.position.z < G.z + 195; // fog ke paar ke tukde draw nahi
+    s.visible = s.position.z < G.z + (save.settings.quality === 'low' ? 135 : save.settings.quality === 'medium' ? 165 : 195); // fog ke paar ke tukde draw nahi
     if (s.position.z + SEG_LEN / 2 >= G.z - 34) continue;
     const k = s.userData.k + SEG_COUNT;
     release(s);
@@ -798,7 +798,7 @@ async function loadSheruGLB() {
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         ms.forEach((m) => {
           if (m && !mats.includes(m)) mats.push(m);
-          if (m && m.map) m.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+          if (m && m.map) m.map.anisotropy = Math.min(PHONE ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
         });
       }
     });
@@ -868,7 +868,7 @@ async function loadCrocGLB() {
         o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         ms.forEach((m) => {
-          if (m && m.map) m.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+          if (m && m.map) m.map.anisotropy = Math.min(PHONE ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
         });
       }
     });
@@ -2605,7 +2605,8 @@ function settingsHTML() {
     <option value="front" ${s.camera==='front'?'selected':''}>Front view</option>
     <option value="side" ${s.camera==='side'?'selected':''}>Side cinematic</option>
     <option value="auto" ${s.camera==='auto'?'selected':''}>High-speed auto</option></select></div>
-  <p class="muted">Auto quality keeps the game smooth by lowering resolution if your phone slows down.</p>`;
+  <div class="setting-row"><label>📊 FPS counter (testing)</label><button class="toggle" id="set-fps">${s.fps ? 'ON' : 'OFF'}</button></div>
+  <p class="muted">Auto quality keeps the game smooth by lowering resolution if your phone slows down. Low = shadows, weather particles aur wildlife band, sabse tez.</p>`;
 }
 function howtoHTML() {
   return `<div class="keys">
@@ -2691,6 +2692,7 @@ function wirePanel() {
     }
   };
   const mus = $('set-music'), sfx = $('set-sfx'), qual = $('set-quality'), shake = $('set-shake'), ghostT = $('set-ghost');
+  const fpsT = $('set-fps'); if (fpsT) fpsT.onclick = () => { save.settings.fps = !save.settings.fps; persist(); fpsT.textContent = save.settings.fps ? 'ON' : 'OFF'; updateFpsOverlay(0, true); AudioSys.click(); };
   const camSel = $('set-camera'); if (camSel) camSel.onchange = () => { save.settings.camera = camSel.value; persist(); toast('🎥 Camera: ' + camSel.value); };
   if (ghostT) ghostT.onclick = () => { save.settings.ghost = save.settings.ghost === false; persist(); ghostT.textContent = save.settings.ghost ? 'ON' : 'OFF'; AudioSys.click(); };
   if (mus) mus.oninput = () => { save.settings.music = mus.value / 100; persist(); AudioSys.init(); AudioSys.applyVolumes(); };
@@ -3058,7 +3060,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     G._clean = (G._clean || 0) - dt; if (G._clean <= 0) { G._clean = 0.5; cleanupEntities(); }
     // obstacles: move oncoming, warn, collide, near-miss
     for (const o of obstacles) {
-      o.group.visible = o.z0 < G.z + 175;
+      o.group.visible = o.z0 < G.z + (save.settings.quality === 'low' ? 135 : 175);
       if (o.type !== 'oncoming' && o.z0 > G.z + 2) continue; // aage wala abhi collision nahi
       if (o.type === 'oncoming') {
         o.group.position.z += o.vel * dt; o.z0 += o.vel * dt; o.z1 += o.vel * dt;
@@ -3130,6 +3132,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     }
     // power-ups
     for (const p of powers) {
+      p.group.visible = !p.taken && p.z < G.z + 120;
       if (p.taken || p.z > G.z + 55 || p.z < G.z - 8) continue;
       p.group.rotation.y += dt * 2.6;
       p.ring.rotation.x += dt * 3.4;
@@ -3391,7 +3394,7 @@ const ANIMAL_DEFS = {
   wolf:{c:0x6b7280,c2:0xd1d5db,s:.9,neck:.3,legs:.7}, lion:{c:0xd9a05b,c2:0x92400e,s:1.05,neck:.3,legs:.72,mane:1},
 };
 const PLACE_ANIMALS = [['rabbit','deer'],['deer','monkey','rabbit'],['monkey','rabbit'],['monkey','rabbit'],['rabbit'],['zebra','giraffe','elephant'],['deer','elephant','monkey'],['rabbit','monkey']];
-function megaMat(c){ return new THREE.MeshLambertMaterial({color:c}); }
+const _megaMats=new Map(); function megaMat(c){ let m=_megaMats.get(c); if(!m){ m=new THREE.MeshLambertMaterial({color:c}); _megaMats.set(c,m);} return m; }
 function buildAnimal(species, golden){
   const d = ANIMAL_DEFS[species] || ANIMAL_DEFS.deer;
   const g = new THREE.Group(); const bodyC = golden ? 0xffd34d : d.c, c2 = golden ? 0xfff3b0 : d.c2;
@@ -3422,7 +3425,7 @@ function buildAnimal(species, golden){
   return g;
 }
 function spawnAnimal(){
-  if(save.settings.quality==='low' && MEGA.animals.length>=3) return;
+  if(save.settings.quality==='low') return; if(save.settings.quality==='medium' && MEGA.animals.length>=5) return;
   const pool = PLACE_ANIMALS[currentPlace] || PLACE_ANIMALS[1];
   const golden = Math.random()<0.035;
   const sp = pick(pool); const a = buildAnimal(sp,golden);
@@ -3448,7 +3451,7 @@ function updateWildlife(dt,t){
   if(G.state!=='playing') { MEGA.animals.forEach(a=>a.visible=false); return; }
   if(!MEGA._aniT) MEGA._aniT=2;
   MEGA._aniT-=dt;
-  if(MEGA._aniT<=0){ MEGA._aniT=rand(3.5,7); if(MEGA.animals.length<8) spawnAnimal(); }
+  if(MEGA._aniT<=0){ MEGA._aniT=rand(3.5,7); if(MEGA.animals.length<(save.settings.quality==='high'?8:6)) spawnAnimal(); }
   MEGA.soundT-=dt;
   if(MEGA.soundT<=0){ MEGA.soundT=rand(7,15); if(Math.random()<.6) AudioSys.tone(rand(1200,1900),.12,'sine',.035,rand(1600,2400)); }
   for(let i=MEGA.animals.length-1;i>=0;i--){
@@ -3466,6 +3469,7 @@ function updateWildlife(dt,t){
       u.state = Math.sin(t*.5+u.ph)>0?'graze':'walk';
       if(u.state==='walk') a.position.z += Math.cos(a.rotation.y)*dt*.7, a.position.x += Math.sin(a.rotation.y)*dt*.7;
     }
+    if(dz>62){ a.visible=false; continue; } a.visible=true;
     const run = u.state==='flee'||u.state==='cross';
     const sw=Math.sin(t*(run?13:5)+u.ph)*(run?.75:.28);
     u.legs.forEach((l,j)=>{ l.rotation.x=(j===0||j===3)?sw:-sw; });
@@ -3794,6 +3798,19 @@ function onResize() {
 window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
 
+/* FPS counter (testing ke liye, settings se ON/OFF, default band) */
+let fpsEl = null, fpsAcc2 = 0, fpsFrames2 = 0;
+function updateFpsOverlay(rawDt, force) {
+  if (!save.settings.fps) { if (fpsEl) fpsEl.style.display = 'none'; return; }
+  if (!fpsEl) { fpsEl = document.createElement('div'); fpsEl.id = 'fps-counter'; document.body.appendChild(fpsEl); }
+  fpsEl.style.display = 'block';
+  fpsAcc2 += rawDt; fpsFrames2++;
+  if (!force && fpsAcc2 < 0.5) return;
+  const fps = fpsFrames2 / Math.max(0.001, fpsAcc2);
+  fpsAcc2 = 0; fpsFrames2 = 0;
+  const info = renderer.info.render;
+  fpsEl.textContent = Math.round(fps) + ' FPS · ' + info.calls + ' draws · ' + Math.round(info.triangles / 1000) + 'k tris';
+}
 const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
 async function boot() {
   const steps = [
@@ -3842,6 +3859,7 @@ async function boot() {
     }
     syncCoins();
     renderer.render(scene, camera);
+    if (save.settings.fps) updateFpsOverlay(rawDt);
   });
 }
 boot().catch((err) => {
