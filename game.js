@@ -869,7 +869,7 @@ async function loadCrocGLB() {
 function animateCroc(dt) {
   if (!officer.glbReady || !officer.glbMixer) return;
   if (G.state === 'menu' || G.state === 'gameover') setCrocClip('Idle', 1);
-  else if (G.state === 'caught') setCrocClip(G.catchT < 0.55 ? 'Running' : 'Idle', 1.25);
+  else if (G.state === 'caught') setCrocClip(G.catchT < 0.85 ? 'Running' : 'Idle', 1.25);
   else if (G.state === 'playing' && G.chase > 0) setCrocClip('Running', clamp(G.speed / 10.5, 1.0, 2.5));
   officer.glbMixer.update(dt);
 }
@@ -1189,22 +1189,67 @@ function animateGLB(dt, t, sliding) {
     officer.blob.position.set(0.95, 0.03, G.z + 0.35);
     if (!officer.glbReady) poseIdle(officer.parts, t, true);
   } else if (G.state === 'caught' || G.state === 'gameover') {
-    runner.group.rotation.y = lerp(runner.group.rotation.y, 0.55, clamp(dt * 6, 0, 1));
-    runner.group.rotation.x = lerp(runner.group.rotation.x, 0.06, clamp(dt * 8, 0, 1));
-    runner.group.rotation.z = 0;
-    setGLBClip('Idle', 1);
+    // Collision fall: lose balance, pitch forward + roll sideways onto
+    // the ground, impact bounce, then lie still (Idle slowed = breathing).
+    const ft = G.state === 'caught' ? G.catchT : 2.1;
+    const fp = clamp(ft / 0.78, 0, 1);                    // fall progress
+    const fe = fp * fp * (3 - 2 * fp);                   // smoothstep
+    const grav = fe * fe;                                 // gravity accelerates
+    const bounce = fp >= 1 ? Math.exp(-(ft - 0.78) * 7) * Math.sin((ft - 0.78) * 16) * 0.05 : 0;
+    runner.group.rotation.x = 1.32 * grav + bounce;      // face-forward fall
+    runner.group.rotation.z = G.fallSide * 0.58 * grav;  // sideways roll
+    runner.group.rotation.y = lerp(runner.group.rotation.y, G.fallSide * 0.22, clamp(dt * 5, 0, 1));
+    // Pivot is at the feet: lift by body radius so the torso rests ON
+    // the ground (not sunk), pull back slightly so head clears obstacle.
+    runner.group.position.set(G.x + G.fallSide * 0.18 * fe,
+      G.y * (1 - fe) + 0.30 * fe + Math.abs(bounce) * 0.6, G.z - 0.30 * fe);
+    runner.blob.position.set(G.x + G.fallSide * 0.18 * fe, 0.03, G.z + 0.55 * fe);
+    runner.blob.scale.set(1.15, 2.3 * fe + 1.15 * (1 - fe), 1);
+    setGLBClip('Idle', 0.35);
   } else {
     if (G.turnT > 0) G.turnT -= dt;
     runner.group.rotation.y = G.lean * 0.7 + (G.turnT > 0 ? Math.PI * (G.turnT / 0.38) : 0);
     runner.group.rotation.z = G.lean;
     runner.group.rotation.x = G.jet > 0 ? 0.28 : clamp((G.speed - 14) * 0.007, 0, 0.16); // sprint forward lean
+    if (G.recoverT > 0) {
+      // Revive recovery: rise smoothly from the lying fall pose.
+      G.recoverT = Math.max(0, G.recoverT - dt);
+      const rp = G.recoverT / 0.75, re = rp * rp * (3 - 2 * rp);
+      runner.group.rotation.x += 1.32 * re;
+      runner.group.rotation.z += G.fallSide * 0.58 * re;
+      runner.group.position.y += 0.30 * re;
+    } else if (G.stumbleT > 0) {
+      // Shield save: brief stumble lean + wobble, then recover.
+      G.stumbleT = Math.max(0, G.stumbleT - dt);
+      const sp = Math.sin(clamp(1 - G.stumbleT / 0.55, 0, 1) * Math.PI);
+      runner.group.rotation.x += 0.38 * sp;
+      runner.group.rotation.z += G.fallSide * 0.22 * sp * Math.sin(t * 22);
+    }
     if (G.jet > 0) setGLBClip('Jumping', 0.7);
     else if (sliding) { setGLBClip('Sliding', 1.35); if (Math.random() < 0.5) burst(G.x, G.y + 0.12, G.z - 0.4, 2, 0xffcc88, 1.4, 1.2); }
     else if (!G.grounded) setGLBClip('Jumping', 1.15);
-    else { G.runPhase += dt * (6.5 + G.speed * 0.55); setGLBClip('Running', clamp(G.speed / 11, 1.0, 2.5)); }
+    else if (G.recoverT > 0.22) setGLBClip('Idle', 0.8);
+    else { G.runPhase += dt * (6.5 + G.speed * 0.55); setGLBClip('Running', clamp(G.speed / 11, 1.0, 2.5) * (G.stumbleT > 0 ? 0.55 : 1)); }
     runner.group.visible = !(G.invuln > 0 && Math.floor(t * 14) % 2 === 0);
   }
   if (runner.glbMixer) runner.glbMixer.update(dt);
+  if ((G.state === 'caught' || G.state === 'gameover') && runner.bones) {
+    // Limb flail overlay on top of the slowed Idle clip: arms/legs windmill
+    // while falling, settle as he lies; head turns toward the crocodile.
+    const ft = G.state === 'caught' ? G.catchT : 2.1;
+    const env = Math.sin(clamp(ft / 1.0, 0, 1) * Math.PI) * 0.9 + 0.08;
+    const B = runner.bones, w = Math.sin(ft * 17), w2 = Math.sin(ft * 17 + Math.PI);
+    if (B.LeftUpperArm) B.LeftUpperArm.rotation.z += env * (0.9 + w * 0.55);
+    if (B.RightUpperArm) B.RightUpperArm.rotation.z -= env * (0.9 + w2 * 0.55);
+    if (B.LeftLowerArm) B.LeftLowerArm.rotation.x += env * w * 0.7;
+    if (B.RightLowerArm) B.RightLowerArm.rotation.x += env * w2 * 0.7;
+    if (B.LeftUpperLeg) B.LeftUpperLeg.rotation.x += env * w2 * 0.65;
+    if (B.RightUpperLeg) B.RightUpperLeg.rotation.x += env * w * 0.65;
+    if (B.LeftLowerLeg) B.LeftLowerLeg.rotation.x += env * Math.abs(w) * 0.8;
+    if (B.RightLowerLeg) B.RightLowerLeg.rotation.x += env * Math.abs(w2) * 0.8;
+    if (B.Head) { B.Head.rotation.y += G.fallSide * 0.45 * clamp(ft, 0, 1); B.Head.rotation.x += 0.18 * clamp(ft, 0, 1); }
+    if (B.Spine) B.Spine.rotation.z += G.fallSide * 0.14 * clamp(ft / 0.78, 0, 1);
+  }
 }
 function buildOfficer() {
   // Generic original police officer: khaki shirt, navy trousers, cap, moustache, belt. No insignia.
@@ -1509,6 +1554,7 @@ const G = {
   score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
   magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0,
   revived: false, shake: 0, slowmo: 0, menuAngle: 0, intro: 0, chase: 0, catchT: 0, officerPhase: 0, buffered: null, bufferedAt: 0,
+  fallSide: 1, stumbleT: 0, recoverT: 0,
   nearMissChain: 0, hintStep: 0, runTime: 0,
 };
 let obstacles = [], coinsArr = [], powers = [], debris = [];
@@ -2150,9 +2196,9 @@ function resetRun() {
     score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
     magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0, revived: false,
     shake: 0, slowmo: 0, nearMissChain: 0, hintStep: 0, runTime: 0, intro: 0,
-    bankedCoins: 0, bankedDistance: 0, chase: 0, catchT: 0, buffered: null,
+    bankedCoins: 0, bankedDistance: 0, chase: 0, catchT: 0, buffered: null, fallSide: 1, stumbleT: 0, recoverT: 0, _fallImpact: false, _caughtBanner: false,
   });
-  runner.group.rotation.set(0, 0, 0);
+  runner.group.rotation.set(0, 0, 0); runner.group.scale.setScalar(1); runner.group.visible = true;
   layTrack();
   nextSpawnZ = 62; nextPowerZ = 95; currentPlace = -1;
   [0, 1, 2].forEach((l) => spawnCoins(l, 24, 7, 0.85, false));
@@ -2239,7 +2285,7 @@ function districtClear() {
 function revive() {
   hide('gameover');
   officer.group.visible = false; officer.blob.visible = false; // Sheru escapes!
-  runner.group.rotation.set(0, 0, 0);
+  G.recoverT = 0.75; // rise smoothly from the lying pose (animateGLB)
   G.revived = true; G.state = 'playing'; G.invuln = 3; G.speed = Math.max(13, G.speed * 0.7);
   // clear danger right ahead so the revive is fair
   obstacles.forEach((o) => { if (o.z0 > G.z - 2 && o.z0 < G.z + 26 && o.type !== 'ramp') { scene.remove(o.group); o.z1 = -999; o.passed = true; } });
@@ -2250,7 +2296,7 @@ function revive() {
 function crash() {
   if (G.invuln > 0) return;
   if (G.shield > 0) {
-    G.shield = 0; G.invuln = 2.2; G.shake = 0.5;
+    G.shield = 0; G.invuln = 2.2; G.shake = 0.5; G.stumbleT = 0.55; G.fallSide = Math.random() < 0.5 ? -1 : 1;
     burst(G.x, 1.2, G.z, 60, 0x38bdf8, 3, 4);
     toast('🛡 Shield saved you!');
     AudioSys.power();
@@ -2264,7 +2310,7 @@ function crash() {
   AudioSys.crash();
   if (navigator.vibrate) navigator.vibrate(160);
   // Officer rushes in and catches Sheru, then the game-over panel appears.
-  G.state = 'caught'; G.catchT = 0; Poki.gameplayStop();
+  G.state = 'caught'; G.catchT = 0; G.fallSide = Math.random() < 0.5 ? -1 : 1; G._fallImpact = false; G._caughtBanner = false; Poki.gameplayStop();
   officer.group.visible = true; officer.blob.visible = true;
   officer.group.position.set(G.x + 0.4, 0, G.z - 4.2);
   officer.group.rotation.set(0, 0, 0);
@@ -2533,12 +2579,12 @@ function update(dtRaw) {
     G.speed = Math.max(0, G.speed - 26 * dtRaw);
     G.z += G.speed * dtRaw;
     const op = officer.group.position;
-    const tx = G.x + 0.62, tz = G.z - 0.55;
+    const tx = G.x + 0.95, tz = G.z + 0.35; // croc stops beside fallen Sheru
     op.x = lerp(op.x, tx, clamp(dtRaw * 7, 0, 1));
     op.z = lerp(op.z, tz, clamp(dtRaw * 7, 0, 1));
-    officer.group.rotation.y = lerp(officer.group.rotation.y, -0.35, clamp(dtRaw * 6, 0, 1));
+    officer.group.rotation.y = lerp(officer.group.rotation.y, -0.55, clamp(dtRaw * 6, 0, 1));
     G.officerPhase += dtRaw * 13;
-    if (G.catchT < 0.55) { if (!officer.glbReady) poseRun(officer.parts, G.officerPhase, 1.0, 1.02); }
+    if (G.catchT < 0.85) { if (!officer.glbReady) poseRun(officer.parts, G.officerPhase, 1.0, 1.02); }
     else {
       // grab: arm reaches onto Sheru's shoulder, Sheru stumbles
       if (!officer.glbReady) {
@@ -2546,10 +2592,18 @@ function update(dtRaw) {
         officer.parts.armR.sh.rotation.x = -1.25; officer.parts.armR.el.rotation.x = -0.35;
         officer.parts.armL.sh.rotation.x = -0.9;
       }
-      if (!G._caughtBanner) { G._caughtBanner = true; banner('🐊 Pakda Gaya!', 1000); AudioSys.tone(392, 0.25, 'square', 0.16, 262); }
+      if (!G._caughtBanner) { G._caughtBanner = true; banner('🐊 Pakda Gaya!', 1200); AudioSys.tone(392, 0.25, 'square', 0.16, 262); }
     }
     officer.blob.position.set(op.x, 0.03, op.z);
-    if (G.catchT >= 1.2) { G._caughtBanner = false; endRun(); }
+    if (!G._fallImpact && G.catchT >= 0.78) {
+      // Ground impact: dust burst, camera shake thump, vibration.
+      G._fallImpact = true; G.shake = Math.max(G.shake, 0.85);
+      burst(G.x, 0.25, G.z + 0.9, 46, 0xcbb59a, 2.6, 2.2);
+      burst(G.x, 0.15, G.z + 0.2, 26, 0xb8c4d4, 2.0, 1.4);
+      AudioSys.tone(72, 0.35, 'sine', 0.4, 38);
+      if (navigator.vibrate) navigator.vibrate(90);
+    }
+    if (G.catchT >= 2.1) { G._caughtBanner = false; endRun(); } // lie ~1.3s, then panel
   }
   if (G.state === 'playing' && G.chase > 0) {
     G.chase -= dtRaw;
@@ -2614,8 +2668,12 @@ function animateRunner(dt, t) {
   }
   if (G.state === 'caught' || G.state === 'gameover') {
     // Caught: stumbles to a stop, arms out for balance, head turned to officer.
-    runner.group.rotation.y = lerp(runner.group.rotation.y, 0.55, clamp(dt * 6, 0, 1));
-    runner.group.rotation.x = lerp(runner.group.rotation.x, 0.06, clamp(dt * 8, 0, 1));
+    const ft2 = G.state === 'caught' ? G.catchT : 2.1;
+    const fp2 = clamp(ft2 / 0.78, 0, 1), fe2 = fp2 * fp2 * (3 - 2 * fp2);
+    runner.group.rotation.y = lerp(runner.group.rotation.y, G.fallSide * 0.22, clamp(dt * 5, 0, 1));
+    runner.group.rotation.x = 1.32 * fe2 * fe2;
+    runner.group.rotation.z = G.fallSide * 0.58 * fe2 * fe2;
+    runner.group.position.set(G.x + G.fallSide * 0.18 * fe2, G.y * (1 - fe2) + 0.30 * fe2, G.z - 0.30 * fe2);
     p.hips.position.y = 0.82; p.hips.position.x = 0; p.hips.rotation.set(0.10, 0.15, 0.06);
     p.torso.rotation.x = 0.22; p.torso.scale.set(1, 1, 1);
     p.legL.hip.rotation.x = -0.55; p.legL.knee.rotation.x = 0.85;
