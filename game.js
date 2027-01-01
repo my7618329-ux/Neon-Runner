@@ -1548,7 +1548,7 @@ function updateTheme(dt) {
 
 /* ---------------- game state ---------------- */
 const G = {
-  state: 'loading', // menu | playing | caught | paused | gameover | districtclear | ad
+  state: 'loading', // menu | playing | caught | paused | gameover | ad
   lane: 1, x: 0, y: 0, vy: 0, z: 0, speed: 0, baseSpeed: 15,
   sliding: 0, grounded: true, runPhase: 0, squash: 0, lean: 0,
   score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
@@ -2208,7 +2208,7 @@ function resetRun() {
 }
 function startRun() {
   AudioSys.init(); AudioSys.click();
-  hide('menu'); hide('gameover'); hide('district-clear'); hide('pause'); hide('panel-wrap');
+  hide('menu'); hide('gameover'); hide('pause'); hide('panel-wrap');
   resetRun();
   show('hud');
   // Tap-to-play: Sheru sprints immediately, officer chases then falls behind.
@@ -2243,7 +2243,7 @@ function resumeGame() {
 }
 function toMenu() {
   G.state = 'menu'; Poki.gameplayStop();
-  hide('hud'); hide('pause'); hide('gameover'); hide('district-clear'); hide('panel-wrap'); hide('hint');
+  hide('hud'); hide('pause'); hide('gameover'); hide('panel-wrap'); hide('hint');
   clearEntities(); resetRun(); G.state = 'menu';
   show('menu'); refreshMenu(); AudioSys.click();
 }
@@ -2269,18 +2269,16 @@ function endRun() {
   show('gameover');
 }
 function districtClear() {
-  G.state = 'districtclear'; Poki.gameplayStop();
+  // Seamless: no popup, no pause — reward + banner, keep running into next district.
   const reward = 40 + G.district * 20;
   save.bank += reward; persist();
-  AudioSys.fanfare(); checkAchievements();
+  AudioSys.fanfare();
+  G.district++; G.districtStart = G.distance;
+  applyDistrictTheme(G.district);
   const d = DISTRICTS[G.district % DISTRICTS.length];
-  const next = DISTRICTS[(G.district + 1) % DISTRICTS.length];
-  $('dc-stats').innerHTML =
-    `You cleared <b>${d.name}</b>!<br>🎁 Reward <b>🪙 ${reward}</b><br>` +
-    `Score <b>${Math.floor(G.score).toLocaleString()}</b> · 📏 <b>${Math.floor(G.distance)}m</b><br>` +
-    `Next: <b>${next.name}</b>${next.rain > 0.5 ? ' 🌧' : ''}`;
-  officer.group.visible = false; officer.blob.visible = false; show('district-clear');
+  banner('🏁 District Clear! +🪙' + reward + ' · 🏙 ' + d.name + (d.rain > 0.5 ? ' 🌧' : ''), 2200);
   burst(G.x, 2.2, G.z + 2, 90, 0xfbbf24, 3.4, 5);
+  checkAchievements(); updateHUD();
 }
 function revive() {
   hide('gameover');
@@ -2795,16 +2793,6 @@ function wireButtons() {
   click('btn-quit-pause', toMenu);
   click('btn-restart', async () => { await Poki.commercialBreak(); startRun(); });
   click('btn-quit-go', toMenu);
-  click('btn-quit-dc', toMenu);
-  click('btn-next-district', () => {
-    hide('district-clear');
-    G.district++; G.districtStart = G.distance;
-    applyDistrictTheme(G.district);
-    const d = DISTRICTS[G.district % DISTRICTS.length];
-    banner('🏙 ' + d.name + (d.rain > 0.5 ? ' 🌧' : ''), 2000);
-    G.state = 'playing'; G.invuln = Math.max(G.invuln, 1.2);
-    Poki.gameplayStart(); AudioSys.click();
-  });
   click('btn-revive-coins', () => {
     if (save.bank < 50 || G.revived) return;
     save.bank -= 50; persist(); revive();
