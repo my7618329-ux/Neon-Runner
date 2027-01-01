@@ -1,7 +1,7 @@
 // Neon Metro Runner — an original 3D endless runner.
 // All art is procedural (canvas textures + geometry). No copied assets.
 import * as THREE from 'three';
-import { createWorld, PLACES, SEGS_PER_PLACE, TRAIN_TOP } from './world.js?v=fps1';
+import { createWorld, PLACES, SEGS_PER_PLACE, TRAIN_TOP } from './world.js?v=fps2';
 
 /* ---------------- persistence (Poki-safe: incognito may block storage) ---------------- */
 const SAVE_KEY = 'neon-metro-runner-v1';
@@ -810,22 +810,26 @@ function setGLBClip(name, timeScale) {
   if (prev && prev !== next) prev.fadeOut(fade);
   runner.glbClip = name;
 }
-function shrinkTex(tex) { // FPS: phone par GLB texture 512 tak (GPU bandwidth kam)
-  if (!PHONE || !tex || !tex.image) return;
-  const img = tex.image, w = img.width || 0, h = img.height || 0;
-  if (Math.max(w, h) <= 512) return;
+function shrinkTex(tex) {
+  // DISABLED (fps2 boot-crash fix): replacing tex.image on a GLTFLoader
+  // texture corrupts THREE r160's shared Source/WeakMap bookkeeping and
+  // throws "Invalid value used as weak map key" on first render on phones.
+  // Texture stays original; other fps1 gains (resolution/scaler) remain.
+  return;
+}
+function safeTexSetup(tex) { // defensive: kabhi boot crash na ho
   try {
-    const k = 512 / Math.max(w, h), c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    tex.image = c; tex.needsUpdate = true;
-  } catch (e) { /* texture waisi hi rahegi */ }
+    if (!tex || typeof tex !== 'object') return;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(PHONE ? 1 : 4, renderer.capabilities.getMaxAnisotropy());
+    tex.needsUpdate = true;
+  } catch (e) { /* ignore */ }
 }
 async function loadSheruGLB() {
   try {
     const [{ GLTFLoader }, modelMod] = await Promise.all([
       import('three/addons/loaders/GLTFLoader.js'),
-      import('./sheru-model.js?v=fps1'),
+      import('./sheru-model.js?v=fps2'),
     ]);
     const b64 = modelMod.SHERU_GLB_BASE64;
     const bin = atob(b64);
@@ -844,8 +848,8 @@ async function loadSheruGLB() {
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         ms.forEach((m) => {
           if (m && !mats.includes(m)) mats.push(m);
-          if (m && m.map) { shrinkTex(m.map); m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = Math.min(PHONE ? 1 : 4, renderer.capabilities.getMaxAnisotropy()); m.map.needsUpdate = true; }
-          if (m && m.emissiveMap) { shrinkTex(m.emissiveMap); m.emissiveMap.colorSpace = THREE.SRGBColorSpace; }
+          if (m && m.map) safeTexSetup(m.map);
+          if (m && m.emissiveMap) safeTexSetup(m.emissiveMap);
           if (m && m.isMeshStandardMaterial) { m.roughness = Math.min(Math.max(m.roughness, 0.34), 0.72); m.envMapIntensity = 0.85; } // fur/suit sheen, model waisa hi
         });
       }
@@ -872,6 +876,7 @@ async function loadSheruGLB() {
   } catch (e) {
     console.warn('Sheru GLB load failed, procedural hero fallback:', e);
     runner.glbReady = false;
+    try { [...runner.group.children].forEach((c) => { if (c !== runner.glbModel) c.visible = true; }); } catch (e2) {}
     if (!runner._glbRetry) { runner._glbRetry = true; setTimeout(() => { if (!runner.glbReady) loadSheruGLB(); }, 2500); } // QA: ek retry
   }
 }
@@ -900,7 +905,7 @@ async function loadCrocGLB() {
   try {
     const [{ GLTFLoader }, modelMod] = await Promise.all([
       import('three/addons/loaders/GLTFLoader.js'),
-      import('./crocodile-model.js?v=fps1'),
+      import('./crocodile-model.js?v=fps2'),
     ]);
     const b64 = modelMod.CROCODILE_GLB_BASE64;
     const bin = atob(b64);
@@ -917,8 +922,8 @@ async function loadCrocGLB() {
         o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         ms.forEach((m) => {
-          if (m && m.map) { shrinkTex(m.map); m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = Math.min(PHONE ? 1 : 4, renderer.capabilities.getMaxAnisotropy()); m.map.needsUpdate = true; }
-          if (m && m.emissiveMap) { shrinkTex(m.emissiveMap); m.emissiveMap.colorSpace = THREE.SRGBColorSpace; }
+          if (m && m.map) safeTexSetup(m.map);
+          if (m && m.emissiveMap) safeTexSetup(m.emissiveMap);
           if (m && m.isMeshStandardMaterial) { m.roughness = Math.min(Math.max(m.roughness, 0.34), 0.72); m.envMapIntensity = 0.85; } // fur/suit sheen, model waisa hi
         });
       }
@@ -939,6 +944,7 @@ async function loadCrocGLB() {
   } catch (e) {
     console.warn('Crocodile GLB load failed, procedural officer fallback:', e);
     officer.glbReady = false;
+    try { [...officer.group.children].forEach((c) => { if (c !== officer.glbModel) c.visible = true; }); } catch (e2) {}
     if (!officer._glbRetry) { officer._glbRetry = true; setTimeout(() => { if (!officer.glbReady) loadCrocGLB(); }, 2500); }
   }
 }
