@@ -723,11 +723,110 @@ function buildRunner() {
 }
 function applyOutfit() {
   const o = OUTFITS.find((x) => x.id === save.outfit) || OUTFITS[0];
+  // GLB hero: single texture, so shop outfits apply a soft tint (classic = exact original).
+  if (runner.glbMats) {
+    const tint = new THREE.Color(0xffffff).lerp(new THREE.Color(o.jacket), o.id === 'classic' ? 0 : 0.38);
+    runner.glbMats.forEach((m) => { if (m.color) m.color.copy(tint); });
+  }
   if (!runner.mats.jacket) return;
   runner.mats.jacket.color.setHex(o.jacket);
   runner.mats.cap.color.setHex(o.cap);
   runner.mats.shoes.color.setHex(o.shoes);
   runner.mats.pants.color.setHex(o.pants);
+}
+
+/* ---- Exact uploaded GLB hero (SheruBhai_Rigged.glb, embedded base64) ---- */
+// Model faces +Z (glTF convention, preview front); game forward is +Z
+// (camera behind at z-9.7, runner moves +Z), so no Y rotation while running.
+// Menu rotation.y = PI already turns him to face the camera. Feet at y=0,
+// height 1.843 -> scale to ~2.0 to match previous hero / mobile visibility.
+runner.glbReady = false; runner.glbMixer = null; runner.glbActions = {}; runner.glbClip = null; runner.glbMats = null;
+function setGLBClip(name, timeScale) {
+  const next = runner.glbActions[name];
+  if (!next) return;
+  next.timeScale = timeScale || 1;
+  if (runner.glbClip === name) return;
+  const prev = runner.glbActions[runner.glbClip];
+  next.reset().setEffectiveWeight(1).fadeIn(0.18).play();
+  if (prev && prev !== next) prev.fadeOut(0.18);
+  runner.glbClip = name;
+}
+async function loadSheruGLB() {
+  try {
+    const [{ GLTFLoader }, modelMod] = await Promise.all([
+      import('three/addons/loaders/GLTFLoader.js'),
+      import('./sheru-model.js'),
+    ]);
+    const b64 = modelMod.SHERU_GLB_BASE64;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const gltf = await new Promise((resolve, reject) => {
+      new GLTFLoader().parse(bytes.buffer, '', resolve, reject);
+    });
+    const model = gltf.scene;
+    model.scale.setScalar(2.0 / 1.843);
+    model.position.y = 0; // feet already at y=0 in the GLB
+    const mats = [];
+    model.traverse((o) => {
+      if (o.isMesh || o.isSkinnedMesh) {
+        o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        ms.forEach((m) => {
+          if (m && !mats.includes(m)) mats.push(m);
+          if (m && m.map) m.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+        });
+      }
+    });
+    runner.glbMats = mats;
+    runner.glbMixer = new THREE.AnimationMixer(model);
+    (gltf.animations || []).forEach((clip) => {
+      const action = runner.glbMixer.clipAction(clip);
+      if (clip.name === 'Jumping') { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+      runner.glbActions[clip.name] = action;
+    });
+    // Hide procedural fallback hero, show exact GLB model.
+    [...runner.group.children].forEach((c) => { c.visible = false; });
+    runner.group.add(model);
+    runner.glbModel = model;
+    if (backpack) { backpack.position.set(0, 1.32, -0.38); runner.group.add(backpack); backpack.visible = false; }
+    runner.glbReady = true;
+    applyOutfit();
+    setGLBClip('Idle', 1);
+    runner.glbMixer.update(0.01);
+  } catch (e) {
+    console.warn('Sheru GLB load failed, procedural hero fallback:', e);
+    runner.glbReady = false;
+  }
+}
+function animateGLB(dt, t, sliding) {
+  if (G.state === 'menu') {
+    runner.group.position.set(-0.85, 0, G.z + 0.6);
+    runner.group.rotation.set(0, Math.PI + 0.18, 0);
+    runner.blob.position.set(-0.85, 0.03, G.z + 0.6);
+    setGLBClip('Idle', 1);
+    officer.group.visible = true; officer.blob.visible = true;
+    officer.group.position.set(0.95, 0, G.z + 0.35);
+    officer.group.rotation.set(0, Math.PI - 0.22, 0);
+    officer.blob.position.set(0.95, 0.03, G.z + 0.35);
+    poseIdle(officer.parts, t, true);
+  } else if (G.state === 'caught' || G.state === 'gameover') {
+    runner.group.rotation.y = lerp(runner.group.rotation.y, 0.55, clamp(dt * 6, 0, 1));
+    runner.group.rotation.x = lerp(runner.group.rotation.x, 0.06, clamp(dt * 8, 0, 1));
+    runner.group.rotation.z = 0;
+    setGLBClip('Idle', 1);
+  } else {
+    if (G.turnT > 0) G.turnT -= dt;
+    runner.group.rotation.y = G.lean * 0.7 + (G.turnT > 0 ? Math.PI * (G.turnT / 0.38) : 0);
+    runner.group.rotation.z = G.lean;
+    runner.group.rotation.x = G.jet > 0 ? 0.28 : 0;
+    if (G.jet > 0) setGLBClip('Jumping', 0.7);
+    else if (sliding) { setGLBClip('Sliding', 1.35); if (Math.random() < 0.5) burst(G.x, G.y + 0.12, G.z - 0.4, 2, 0xffcc88, 1.4, 1.2); }
+    else if (!G.grounded) setGLBClip('Jumping', 1.15);
+    else { G.runPhase += dt * (6.5 + G.speed * 0.55); setGLBClip('Running', clamp(G.speed / 11, 0.85, 1.9)); }
+    runner.group.visible = !(G.invuln > 0 && Math.floor(t * 14) % 2 === 0);
+  }
+  if (runner.glbMixer) runner.glbMixer.update(dt);
 }
 function buildOfficer() {
   // Generic original police officer: khaki shirt, navy trousers, cap, moustache, belt. No insignia.
@@ -1927,6 +2026,7 @@ function animateRunner(dt, t) {
     backpack.visible = G.jet > 0 && G.state !== 'menu';
     if (backpack.visible) backpack.children.forEach((c) => { if (c.name === 'flame') c.scale.setScalar(rand(0.7, 1.15)); });
   }
+  if (runner.glbReady) { animateGLB(dt, t, sliding); return; }
   if (G.state === 'menu') {
     // Tap-to-play scene: Sheru + officer standing side by side, facing the camera.
     runner.group.position.set(-0.85, 0, G.z + 0.6);
@@ -2094,6 +2194,7 @@ async function boot() {
     }],
     ['Warming up Sheru Bhai…', () => { buildRunner(); buildOfficer();
       backpack = world.buildBackpack(); backpack.position.set(0, 0.38, -0.36); backpack.visible = false; runner.parts.torso.add(backpack); }],
+    ['Sheru Bhai aa raha hai…', async () => { await Promise.race([loadSheruGLB(), new Promise((r) => setTimeout(r, 9000))]); }],
     ['Taiyari ho rahi hai…', () => { applyQuality(); prewarm(); }],
     ['Tuning lights…', () => { applyDistrictTheme(0); applyQuality(); onResize(); wireButtons(); resetRun(); }],
   ];
@@ -2101,7 +2202,7 @@ async function boot() {
     $('load-text').textContent = steps[i][0];
     $('load-fill').style.width = ((i + 1) / steps.length * 100) + '%';
     await nextFrame();
-    steps[i][1]();
+    await steps[i][1]();
   }
   await nextFrame();
   hide('loading'); show('menu'); refreshMenu();
