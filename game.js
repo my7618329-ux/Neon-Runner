@@ -1,7 +1,7 @@
 // Neon Metro Runner — an original 3D endless runner.
 // All art is procedural (canvas textures + geometry). No copied assets.
 import * as THREE from 'three';
-import { createWorld, PLACES, SEGS_PER_PLACE, TRAIN_TOP } from './world.js';
+import { createWorld, PLACES, SEGS_PER_PLACE, TRAIN_TOP } from './world.js?v=play1';
 
 /* ---------------- persistence (Poki-safe: incognito may block storage) ---------------- */
 const SAVE_KEY = 'neon-metro-runner-v1';
@@ -10,9 +10,9 @@ const defaultSave = () => ({
   sheruOwned: [], sheruEquipped: {},
   settings: { music: 0.55, sfx: 0.8, quality: 'auto', shake: true, ghost: true, camera: 'follow', fps: false },
   diamonds: 0, story: { done: {} }, raceWins: 0, raceHistory: [],
-  weekly: null, lastSpin: '', records: [], ghost: null,
+  weekly: null, daily: null, tourney: null, lastSpin: '', records: [], ghost: null,
   missionsClaimed: [], achievements: [], lastDaily: '',
-  stats: { coins: 0, distance: 0, jumps: 0, nearMiss: 0, powerups: 0, runs: 0, slides: 0 },
+  stats: { coins: 0, distance: 0, jumps: 0, nearMiss: 0, powerups: 0, runs: 0, slides: 0, bossWins: 0, cleanRuns: 0 },
   tutorialDone: false,
 });
 let save = defaultSave();
@@ -1856,7 +1856,7 @@ const G = {
   lane: 1, x: 0, y: 0, vy: 0, z: 0, speed: 0, baseSpeed: 22.5,
   sliding: 0, grounded: true, runPhase: 0, squash: 0, lean: 0,
   score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
-  magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0, boost: 0,
+  magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0, boost: 0, finder: 0, slowPickup: 0, ice: 0, nextBonus: 800, nightChallenge: false,
   revived: false, shake: 0, slowmo: 0, menuAngle: 0, intro: 0, chase: 0, catchT: 0, officerPhase: 0, inputQueue: [], coyote: 0, fastFall: false,
   fallSide: 1, stumbleT: 0, recoverT: 0,
   nearMissChain: 0, hintStep: 0, runTime: 0,
@@ -1994,6 +1994,48 @@ function makeBridge(lane, z) {
   const o = addObstacle({ group: place(g, lane, z), type: 'bridge', lane, z0: z, z1: z + 18, y0: 0, y1: 1.2, topY: 1.2, passed: true, decorative: true, phase: rand(0, 6.28), sink: 0 });
   return o;
 }
+
+/* Phase 3 obstacles: sab mein warning nishan, free lane hamesha bachta hai */
+const warnLamp = (g,x,y,z)=>{ const l=new THREE.Mesh(cachedGeo('blamp',()=>new THREE.SphereGeometry(0.1,10,8)),MAT.redLamp); l.position.set(x,y,z); g.add(l); };
+function makeRockfall(lane,z){
+  const g=new THREE.Group();
+  const sh=new THREE.Mesh(cachedGeo('rockShadow',()=>new THREE.CircleGeometry(0.95,18)),shared('rockShadowMat',()=>new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.45,depthWrite:false})));
+  sh.rotation.x=-Math.PI/2; sh.position.y=0.05; sh.name='shadow'; g.add(sh);
+  const rock=new THREE.Mesh(cachedGeo('fallRock',()=>new THREE.DodecahedronGeometry(0.85,0)),MAT.darkSteel);
+  rock.position.y=9; rock.castShadow=true; rock.name='rock'; g.add(rock);
+  [-0.95,0.95].forEach(x=>{ g.add(box(0.12,0.5,0.12,MAT.barrier,x,0.25,0)); warnLamp(g,x,0.62,0); });
+  return addObstacle({group:place(g,lane,z),type:'rockfall',lane,z0:z-0.7,z1:z+0.7,y0:0,y1:1.15,passed:false,rock,shadow:sh,fallT:0,landed:false});
+}
+function makeRolling(lane,z){
+  const g=new THREE.Group();
+  const log=cyl(0.55,0.55,2.0,MAT.sleeper,0,0.55,0,12); log.rotation.z=Math.PI/2; log.castShadow=true; log.name='log'; g.add(log);
+  [-0.7,0,0.7].forEach(x=>{ const band=cyl(0.57,0.57,0.14,MAT.barrier,x,0.55,0,12); band.rotation.z=Math.PI/2; band.name='band'+x; g.add(band); });
+  warnLamp(g,0,1.35,0);
+  return addObstacle({group:place(g,lane,z),type:'rolling',lane,z0:z-0.6,z1:z+0.6,y0:0,y1:1.1,passed:false,vel:-3.6,log});
+}
+function makeSwing(lane,z){
+  const g=new THREE.Group();
+  [-1.15,1.15].forEach(x=>{ g.add(box(0.14,2.9,0.14,MAT.steel,x,1.45,0,true)); warnLamp(g,x,3.0,0); });
+  g.add(box(2.5,0.14,0.14,MAT.steel,0,2.9,0));
+  const pivot=new THREE.Group(); pivot.position.set(0,2.9,0); pivot.name='pivot'; g.add(pivot);
+  [-0.75,0.75].forEach(x=>pivot.add(box(0.06,1.7,0.06,MAT.darkSteel,x,-0.85,0)));
+  const log=cyl(0.34,0.34,1.9,MAT.sleeper,0,-1.75,0,10); log.rotation.z=Math.PI/2; log.castShadow=true; pivot.add(log);
+  return addObstacle({group:place(g,lane,z),type:'swing',lane,z0:z-0.45,z1:z+0.45,y0:0.5,y1:1.6,passed:false,phase:rand(0,6.28),pivot,logX:LANES[lane]});
+}
+function makeIce(lane,z){
+  const g=new THREE.Group();
+  const ice=new THREE.Mesh(cachedGeo('icePatch',()=>new THREE.PlaneGeometry(2.1,14)),shared('iceMat',()=>new THREE.MeshPhongMaterial({color:0xbfe9ff,transparent:true,opacity:0.75,shininess:140,specular:0xffffff})));
+  ice.rotation.x=-Math.PI/2; ice.position.y=0.06; g.add(ice);
+  [-0.9,0.9].forEach(x=>warnLamp(g,x,0.35,-6.5));
+  return addObstacle({group:place(g,lane,z+7),type:'ice',lane,z0:z,z1:z+14,y0:0,y1:0.1,passed:true,decorative:true});
+}
+function makeLava(lane,z){
+  const g=new THREE.Group();
+  const lava=new THREE.Mesh(cachedGeo('lavaStrip',()=>new THREE.PlaneGeometry(2.1,3.2)),shared('lavaMat',()=>new THREE.MeshBasicMaterial({color:0xff5a1f})));
+  lava.rotation.x=-Math.PI/2; lava.position.y=0.07; lava.name='lava'; g.add(lava);
+  [-1.05,1.05].forEach(x=>{ g.add(box(0.16,0.4,3.2,MAT.darkSteel,x,0.2,0)); warnLamp(g,x,0.55,-1.6); });
+  return addObstacle({group:place(g,lane,z),type:'lava',lane,z0:z-1.6,z1:z+1.6,y0:0,y1:0.35,passed:false});
+}
 function makeParkedTrain(lane, z, withRamp) {
   const len = pick(TRAIN_LENGTHS);
   const train = place(getTrain(len, pick(LIVERIES)), lane, z + len / 2);
@@ -2048,6 +2090,9 @@ const POWER_TYPES = [
   { id: 'jet', color: '#ef4444', name: 'Jetpack', weight: 14 },
   { id: 'star', color: '#facc15', name: 'Star', weight: 18 },
   { id: 'box', color: '#8b5cf6', name: 'Mystery Box', weight: 12 },
+  { id: 'invinc', color: '#f59e0b', name: 'Invincibility', weight: 8 },
+  { id: 'finder', color: '#22c55e', name: 'Treasure Finder', weight: 9 },
+  { id: 'slowmo', color: '#38bdf8', name: 'Slow Motion', weight: 9 },
 ];
 const JET_Y = 8.4, JET_TIME = 7;
 const getPower = (type) => acquire('power' + type.id, () => world.buildPickup(type.id, type.color));
@@ -2084,6 +2129,25 @@ function givePower(id) {
   if (id === 'star') { const n = 500 * (G.double > 0 ? 2 : 1); G.score += n; toast('⭐ Star bonus +' + n); }
   if (id === 'box') openMysteryBox();
   if (id === 'jet') startJet();
+  if (id === 'invinc') { G.invuln = Math.max(G.invuln, 8); }
+  if (id === 'finder') { G.finder = 25; toast('🧭 Treasure Finder: khazane par hari roshni dikhegi!'); }
+  if (id === 'slowmo') { G.slowPickup = 6; toast('🐌 Slow Motion! Sab dheere chalega'); }
+  ringPulse(G.x, G.y + 1.1, G.z, 0xa5f3fc);
+}
+/* power-up activation ring effect (pooled-ish, chhota) */
+const _rings = [];
+function ringPulse(x, y, z, color) {
+  const m = new THREE.Mesh(cachedGeo('pulseRing', () => new THREE.TorusGeometry(0.7, 0.05, 8, 28)),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false }));
+  m.position.set(x, y, z); scene.add(m); _rings.push({ m, t: 0 });
+}
+function updateRings(dt) {
+  for (let i = _rings.length - 1; i >= 0; i--) {
+    const r = _rings[i]; r.t += dt;
+    r.m.scale.setScalar(1 + r.t * 5); r.m.material.opacity = Math.max(0, 0.9 - r.t * 1.8);
+    r.m.position.z = G.z; r.m.position.y = G.y + 1.1;
+    if (r.t > 0.55) { scene.remove(r.m); r.m.material.dispose(); _rings.splice(i, 1); }
+  }
 }
 function startJet() {
   G.jet = JET_TIME; G.sliding = 0; G.inputQueue.length = 0; G.fastFall = false; G.grounded = false; G.vy = 0;
@@ -2182,6 +2246,15 @@ function spawnPattern(z) {
     spawnCoins(free, z - 3, 6, 0.85, false);
     return rand(32, 40) - diff * 3;
   }
+  if (roll < 0.96 && G.distance > 650) {
+    // Phase 3: naye obstacles (district badhne par), free lane saaf
+    const kind = pick(['rockfall','rolling','swing','ice','lava']);
+    const mk = { rockfall: makeRockfall, rolling: makeRolling, swing: makeSwing, ice: makeIce, lava: makeLava }[kind];
+    others.forEach((l) => mk(l, z + rand(-1.5, 1.5)));
+    spawnCoins(free, z - 3, 6, 0.85, false);
+    if (kind === 'lava') spawnCoins(pick(others), z - 4.2, 5, 0.8, true);
+    return rand(34, 42) - diff * 3;
+  }
   // staggered slalom
   const order = lanes.sort(() => Math.random() - 0.5);
   order.forEach((l, i) => {
@@ -2248,11 +2321,17 @@ const WEEKLY_POOL = [
   { id: 'w_slide', name: 'Slide Star', desc: 'Slide 50 times this week', stat: 'slides', target: 50, reward: 150 },
   { id: 'w_near', name: 'Daredevil Week', desc: '20 near misses this week', stat: 'nearMiss', target: 20, reward: 300 },
   { id: 'w_power', name: 'Power Week', desc: 'Grab 20 power-ups this week', stat: 'powerups', target: 20, reward: 200 },
+  { id: 'w_runs', name: 'Run Machine', desc: 'Complete 10 runs this week', stat: 'runs', target: 10, reward: 250 },
+  { id: 'w_boss', name: 'Boss Hunter', desc: 'Defeat 3 bosses this week', stat: 'bossWins', target: 3, reward: 500 },
+  { id: 'w_coins2', name: 'Coin Tycoon Week', desc: 'Collect 5,000 coins this week', stat: 'coins', target: 5000, reward: 600 },
+  { id: 'w_best', name: 'New Record Week', desc: 'Beat your personal best score', stat: 'best', target: 1, reward: 400 },
 ];
 const weekKey = () => Math.floor(Date.now() / 604800000);
 function ensureWeekly() {
   if (!save.weekly || save.weekly.week !== weekKey())
-    save.weekly = { week: weekKey(), base: { ...save.stats }, claimed: [] };
+    save.weekly = { week: weekKey(), base: { ...save.stats, best: save.best }, claimed: [] };
+  if (save.weekly.base.best === undefined) save.weekly.base.best = save.best;
+  if (save.weekly.base.bossWins === undefined) save.weekly.base.bossWins = 0;
   return save.weekly;
 }
 function weeklyChallenges() {
@@ -2260,7 +2339,7 @@ function weeklyChallenges() {
   for (let i = 0; i < 3; i++) out.push(WEEKLY_POOL[(k + i * 2) % WEEKLY_POOL.length]);
   return out;
 }
-const weeklyProgress = (w) => Math.max(0, Math.floor((save.stats[w.stat] || 0) - (ensureWeekly().base[w.stat] || 0)));
+const weeklyProgress = (w) => w.stat === 'best' ? (save.best > (ensureWeekly().base.best || 0) ? 1 : 0) : Math.max(0, Math.floor((save.stats[w.stat] || 0) - (ensureWeekly().base[w.stat] || 0)));
 function weeklyHTML() {
   ensureWeekly();
   return '<h3 style="margin:18px 0 6px">📅 Weekly Challenges</h3>' + weeklyChallenges().map((w) => {
@@ -2270,6 +2349,35 @@ function weeklyHTML() {
       <div class="progress"><div style="width:${(cur / w.target) * 100}%"></div></div></div>
       <button class="small-btn" data-weekly="${w.id}" ${(!done || claimed) ? 'disabled' : ''}>${claimed ? 'Claimed ✓' : 'Claim 🪙' + w.reward}</button></div>`;
   }).join('');
+}
+/* Daily missions: roz naye, 5 mission + sab poore karne par bonus */
+const DAILY_MISSIONS = [
+  { id: 'd_coins', name: 'Coin Collector', desc: 'Aaj 200 coins collect karo', stat: 'coins', target: 200, reward: 120 },
+  { id: 'd_dist', name: 'Long Run', desc: 'Aaj 2,000m daudo', stat: 'distance', target: 2000, reward: 150 },
+  { id: 'd_jump', name: 'Jump Star', desc: 'Aaj 30 baar jump karo', stat: 'jumps', target: 30, reward: 100 },
+  { id: 'd_power', name: 'Power Grab', desc: 'Aaj 3 power-ups lo', stat: 'powerups', target: 3, reward: 100 },
+  { id: 'd_clean', name: 'Clean Run', desc: 'Bina takraye 300m+ daud poori karo (menu/race/story se khatam karo)', stat: 'cleanRuns', target: 1, reward: 200 },
+];
+function ensureDaily() {
+  const today = new Date().toDateString();
+  if (!save.daily || save.daily.date !== today)
+    save.daily = { date: today, base: { ...save.stats }, claimed: [], bonusClaimed: false };
+  if (save.daily.base.cleanRuns === undefined) save.daily.base.cleanRuns = save.stats.cleanRuns || 0;
+  return save.daily;
+}
+const dailyProgress = (m) => Math.max(0, Math.floor((save.stats[m.stat] || 0) - (ensureDaily().base[m.stat] || 0)));
+function dailyHTML() {
+  ensureDaily();
+  const allDone = DAILY_MISSIONS.every((m) => dailyProgress(m) >= m.target);
+  return '<h3 style="margin:4px 0 6px">🌞 Daily Missions (aaj ke)</h3>' + DAILY_MISSIONS.map((m) => {
+    const cur = Math.min(dailyProgress(m), m.target), done = cur >= m.target, claimed = save.daily.claimed.includes(m.id);
+    return `<div class="row-item"><div class="grow"><div class="name">🌞 ${m.name}</div>
+      <div class="sub">${m.desc} — ${cur.toLocaleString()} / ${m.target.toLocaleString()}</div>
+      <div class="progress"><div style="width:${(cur / m.target) * 100}%"></div></div></div>
+      <button class="small-btn" data-daily="${m.id}" ${(!done || claimed) ? 'disabled' : ''}>${claimed ? 'Claimed ✓' : 'Claim 🪙' + m.reward}</button></div>`;
+  }).join('') +
+  `<div class="row-item"><div class="grow"><div class="name">🎁 All Daily Bonus</div><div class="sub">Saare 5 daily mission poore karo — 🪙300 + 💎5</div></div>
+   <button class="small-btn" data-daily-bonus="1" ${(!allDone || save.daily.bonusClaimed) ? 'disabled' : ''}>${save.daily.bonusClaimed ? 'Claimed ✓' : 'Claim 🎁'}</button></div>`;
 }
 const TROPHIES = [
   { icon: '🥉', name: 'Bronze Runner', test: () => save.best >= 3000 },
@@ -2328,7 +2436,7 @@ function doSpin() {
   }, 3400);
 }
 /* treasure chests */
-let chests = [];
+let chests = [], chestBeacon = null;
 function spawnChest(lane, z) {
   const g = new THREE.Group();
   g.add(box(0.95, 0.55, 0.7, MAT.crate, 0, 0.3, 0, true));
@@ -2351,6 +2459,17 @@ function updateChests(dt, t) {
     }
   }
   chests = chests.filter((c) => !c.taken && c.z > G.z - 26);
+  // Treasure Finder: sabse paas wale khazane par hari roshni ka khamba
+  if (G.finder > 0) {
+    if (!chestBeacon) {
+      chestBeacon = new THREE.Mesh(cachedGeo('beacon', () => new THREE.CylinderGeometry(0.55, 0.9, 16, 12, 1, true)),
+        new THREE.MeshBasicMaterial({ color: 0x22ff88, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      scene.add(chestBeacon);
+    }
+    const near = chests.filter((c) => !c.taken && c.z > G.z - 4).sort((a, b) => a.z - b.z)[0];
+    chestBeacon.visible = !!near;
+    if (near) { chestBeacon.position.set(LANES[near.lane], 8, near.z); chestBeacon.material.opacity = 0.24 + Math.abs(Math.sin(t * 4)) * 0.2; }
+  } else if (chestBeacon) chestBeacon.visible = false;
 }
 /* ghost runner (best-run replay, translucent) */
 let ghostGroup = null;
@@ -2508,7 +2627,7 @@ function closePanel() {
   else if (G.state === 'menu') { show('menu'); refreshMenu(); }
 }
 function missionsHTML() {
-  let html = MISSIONS.map((m) => {
+  let html = dailyHTML() + '<h3 style="margin:18px 0 6px">🎯 Lifetime Missions</h3>' + MISSIONS.map((m) => {
     const cur = Math.min(Math.floor(save.stats[m.stat] || 0), m.target);
     const done = cur >= m.target;
     const claimed = save.missionsClaimed.includes(m.id);
@@ -2711,6 +2830,28 @@ function howtoHTML() {
 }
 function wirePanel() {
   $('panel-body').querySelectorAll('[data-story]').forEach((b) => b.onclick = () => { const [w,i]=b.dataset.story.split('-').map(Number); hide('panel-wrap'); startStory(w,i); });
+  $('panel-body').querySelectorAll('[data-daily]').forEach((b) => b.onclick = () => {
+    ensureDaily(); const m = DAILY_MISSIONS.find((x) => x.id === b.dataset.daily);
+    if (!m || save.daily.claimed.includes(m.id) || dailyProgress(m) < m.target) return;
+    save.daily.claimed.push(m.id); save.bank += m.reward; persist();
+    AudioSys.coin(); toast('🌞 Daily complete: +' + m.reward + ' coins');
+    openPanel('🎯 Missions', missionsHTML(), panelReturn); wirePanel();
+  });
+  $('panel-body').querySelectorAll('[data-daily-bonus]').forEach((b) => b.onclick = () => {
+    ensureDaily();
+    if (save.daily.bonusClaimed || !DAILY_MISSIONS.every((m) => dailyProgress(m) >= m.target)) return;
+    save.daily.bonusClaimed = true; save.bank += 300; save.diamonds = (save.diamonds || 0) + 5; persist();
+    AudioSys.fanfare(); toast('🎁 All Daily Bonus: +🪙300 +💎5');
+    openPanel('🎯 Missions', missionsHTML(), panelReturn); wirePanel();
+  });
+  $('panel-body').querySelectorAll('[data-race-diff]').forEach((b) => b.onclick = () => { hide('panel-wrap'); clearRace(); startRace(b.dataset.raceDiff); });
+  $('panel-body').querySelectorAll('[data-tourney-claim]').forEach((b) => b.onclick = () => {
+    const tr = ensureTourney();
+    if (tr.claimed || !tr.bestPos || tr.bestPos > 2) return;
+    tr.claimed = true; const c = tr.bestPos === 1 ? 500 : 250; save.bank += c; save.diamonds = (save.diamonds || 0) + (tr.bestPos === 1 ? 10 : 5); persist();
+    AudioSys.fanfare(); toast('🏆 Weekly Tournament reward: +🪙' + c);
+    openPanel('🏁 Racing', raceHTML(), panelReturn); wirePanel();
+  });
   $('panel-body').querySelectorAll('[data-weekly]').forEach((b) => b.onclick = () => {
     ensureWeekly(); const w = weeklyChallenges().find((x) => x.id === b.dataset.weekly);
     if (!w || save.weekly.claimed.includes(w.id) || weeklyProgress(w) < w.target) return;
@@ -2796,13 +2937,13 @@ function clearEntities() {
 }
 function resetRun() {
   clearEntities();
-  if (MEGA.boss) { scene.remove(MEGA.boss.group); if (MEGA.boss.tele) scene.remove(MEGA.boss.tele.mesh); MEGA.boss = null; updateBossHUD(); }
+  if (MEGA.boss) { clearBossTele(MEGA.boss); scene.remove(MEGA.boss.group); MEGA.boss = null; updateBossHUD(); }
   MEGA.bossNext = 1000; MEGA._finalDone = false;
   MEGA.animals.forEach(a => scene.remove(a)); MEGA.animals = [];
   Object.assign(G, {
     lane: 1, x: 0, y: 0, vy: 0, z: 0, speed: G.baseSpeed, sliding: 0, grounded: true, lean: 0, laneT: 1, laneFromX: 0, airT: 0,
     score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
-    magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0, boost: 0, revived: false, ghostRec: [], ghostIdx: 0, ghostTimer: 0,
+    magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0, boost: 0, finder: 0, slowPickup: 0, ice: 0, nextBonus: 800, nightChallenge: false, revived: false, ghostRec: [], ghostIdx: 0, ghostTimer: 0,
     shake: 0, slowmo: 0, nearMissChain: 0, hintStep: 0, runTime: 0, intro: 0,
     bankedCoins: 0, bankedDistance: 0, chase: 0, catchT: 0, inputQueue: [], coyote: 0, fastFall: false, fallSide: 1, stumbleT: 0, recoverT: 0, _fallImpact: false, _caughtBanner: false,
   });
@@ -2853,6 +2994,7 @@ function resumeGame() {
   hide('pause'); G.state = 'playing'; Poki.gameplayStart(); AudioSys.click();
 }
 function toMenu() {
+  if (G.state === 'playing' && G.distance >= 300 && !G.revived) { save.stats.cleanRuns++; persist(); }
   G.state = 'menu'; Poki.gameplayStop();
   hide('hud'); hide('pause'); hide('gameover'); hide('panel-wrap'); hide('hint');
   clearEntities(); resetRun(); G.state = 'menu';
@@ -2860,7 +3002,7 @@ function toMenu() {
 }
 function endRun() {
   checkStoryEnd();
-  if (MEGA.boss) { scene.remove(MEGA.boss.group); if (MEGA.boss.tele) scene.remove(MEGA.boss.tele.mesh); MEGA.boss=null; updateBossHUD(); }
+  if (MEGA.boss) { clearBossTele(MEGA.boss); scene.remove(MEGA.boss.group); MEGA.boss=null; updateBossHUD(); }
   if (MEGA.mode === 'race') { /* keep racers visible behind panel */ }
   G.state = 'gameover'; Poki.gameplayStop();
   const finalScore = Math.floor(G.score);
@@ -2896,6 +3038,8 @@ function districtClear() {
   applyDistrictTheme(G.district);
   const d = DISTRICTS[G.district % DISTRICTS.length];
   banner('🏁 District Clear! +🪙' + reward + ' · 🏙 ' + d.name + (d.rain > 0.5 ? ' 🌧' : ''), 2200);
+  if (G.nightChallenge) { G.nightChallenge = false; save.bank += 200; persist(); setTimeout(() => toast('🌙 Night Challenge complete! +🪙200'), 2400); }
+  if (d.name === 'Neon Night') { G.nightChallenge = true; setTimeout(() => { if (G.state === 'playing') banner('🌙 NIGHT CHALLENGE: district poora karo, +🪙200!', 2400); }, 2400); }
   if (Math.random() < 0.65) setTimeout(() => { if (G.state === 'playing') pickWeather(); }, 2600); // banner ke baad mausam badle
   burst(G.x, 2.2, G.z + 2, 90, 0xfbbf24, 3.4, 5);
   checkAchievements(); updateHUD();
@@ -3056,7 +3200,10 @@ function updateHUD() {
   if (G.double > 0) chips.push('⚡ Double Coins ' + Math.ceil(G.double) + 's');
   if (G.sneakers > 0) chips.push('👟 Super Jump ' + Math.ceil(G.sneakers) + 's');
   if (G.boost > 0) chips.push('🚀 Super Speed ' + Math.ceil(G.boost) + 's');
-  if (G.invuln > 0) chips.push('✨ ' + Math.ceil(G.invuln) + 's');
+  if (G.invuln > 0) chips.push('✨ Invincible ' + Math.ceil(G.invuln) + 's');
+  if (G.finder > 0) chips.push('🧭 Finder ' + Math.ceil(G.finder) + 's');
+  if (G.slowPickup > 0) chips.push('🐌 Slow-Mo ' + Math.ceil(G.slowPickup) + 's');
+  if (G.ice > 0) chips.push('🧊 Fislan!');
   const chipsHtml = chips.map((c) => `<div class="power-chip">${c}</div>`).join('');
   if (hudCache.chips !== chipsHtml) { hudCache.chips = chipsHtml; $('power-timers').innerHTML = chipsHtml; }
 }
@@ -3078,8 +3225,9 @@ function groundHeightAt() {
 }
 let hudTimer = 0, dustTimer = 0;
 function update(dtRaw, visual = true, frameDt = dtRaw) {
-  const dt = dtRaw * (G.slowmo > 0 ? 0.45 : 1);
+  const dt = dtRaw * (G.slowmo > 0 ? 0.45 : G.slowPickup > 0 ? 0.62 : 1);
   if (G.slowmo > 0) G.slowmo -= dtRaw;
+  if (G.slowPickup > 0) G.slowPickup -= dtRaw;
   const t = performance.now() / 1000;
   if (visual) {
     // Theme/particles/rain/auto-scaler once per RENDERED frame with the
@@ -3104,17 +3252,17 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     G.z += dz; G.distance += dz;
     G.score += dz * 2.2 * (G.double > 0 ? 2 : 1);
     if (G.magnet > 0) G.magnet -= dt; if (G.double > 0) G.double -= dt;
-    if (G.sneakers > 0) G.sneakers -= dt; if (G.invuln > 0) G.invuln -= dt; if (G.boost > 0) G.boost -= dt;
+    if (G.sneakers > 0) G.sneakers -= dt; if (G.invuln > 0) G.invuln -= dt; if (G.boost > 0) G.boost -= dt; if (G.finder > 0) G.finder -= dt; if (G.ice > 0) G.ice -= dt;
     if (G.sliding > 0) G.sliding -= dt;
     // lane + vertical physics
     const targetX = LANES[G.lane];
     const prevX = G.x;
     if (G.laneT < 1) {
       // Smoothstep lane change: gentle start/stop instead of linear snap.
-      G.laneT = Math.min(1, (G.laneT || 0) + dt / (G.laneDur || 0.16));
+      G.laneT = Math.min(1, (G.laneT || 0) + (dt / (G.laneDur || 0.16)) * (G.ice > 0 ? 0.5 : 1)); // barf par fislan: lane dheere badalta hai
       const lt = G.laneT, le = 1 - Math.pow(1 - lt, 3); // ease-out: moves NOW, settles gently
       G.x = lerp(G.laneFromX ?? G.x, targetX, le);
-    } else G.x = targetX;
+    } else G.x = targetX + (G.ice > 0 && G.grounded ? Math.sin(t * 6) * 0.14 : 0);
     // Lean from lateral VELOCITY (per second), damped — the old per-frame
     // delta made lean depend on FPS and substep count (visible jitter).
     const latVel = dt > 0 ? (G.x - prevX) / dt : 0;
@@ -3140,12 +3288,34 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     // district goal
     const d = DISTRICTS[G.district % DISTRICTS.length];
     if (G.distance - G.districtStart >= d.goal) districtClear();
+    // Special events: har ~800m bonus coin stage, kabhi treasure event
+    if (G.distance >= G.nextBonus) {
+      G.nextBonus += 800;
+      banner('🪙 BONUS COIN STAGE!', 2000); AudioSys.fanfare();
+      [0, 1, 2].forEach((l) => spawnCoins(l, G.z + 24, 14, 0.85, false));
+      if (Math.random() < 0.5) { [0, 1, 2].forEach((l) => spawnChest(l, G.z + 52 + l * 4)); setTimeout(() => toast('🧰 TREASURE EVENT! Teen khazane aage hain!'), 2100); }
+    }
     ensureSpawns();
     G._clean = (G._clean || 0) - dt; if (G._clean <= 0) { G._clean = 0.5; cleanupEntities(); }
     // obstacles: move oncoming, warn, collide, near-miss
     for (const o of obstacles) {
       o.group.visible = o.z0 < G.z + (save.settings.quality === 'low' ? 135 : 175);
-      if (o.type !== 'oncoming' && o.z0 > G.z + 2) continue; // aage wala abhi collision nahi
+      const animated = o.type === 'oncoming' || o.type === 'rockfall' || o.type === 'rolling' || o.type === 'swing';
+      if (!animated && o.z0 > G.z + 2) continue; // aage wala abhi collision nahi
+      if (o.type === 'rockfall' && !o.landed) {
+        const dzr = o.z0 - G.z;
+        if (dzr < 34 && dzr > -2) { o.fallT += dt * 1.5; const k = clamp(o.fallT, 0, 1); o.rock.position.y = 9 - k * k * 8.15; o.rock.rotation.x += dt * 3; o.shadow.scale.setScalar(0.5 + k * 0.8);
+          if (k >= 1) { o.landed = true; burst(LANES[o.lane], 0.4, o.z0, 30, 0x9aa5b1, 2, 2.6); G.shake = Math.max(G.shake, 0.3); AudioSys.tone(70, 0.3, 'sine', 0.35, 40); } }
+      }
+      if (o.type === 'rolling') {
+        if (o.z0 - G.z < 90) { o.group.position.z += o.vel * dt; o.z0 += o.vel * dt; o.z1 += o.vel * dt; o.log.rotation.x -= dt * 6.5; }
+      }
+      if (o.type === 'swing') {
+        o.pivot.rotation.z = Math.sin(t * 1.7 + o.phase) * 0.78;
+        o.logX = LANES[o.lane] + Math.sin(o.pivot.rotation.z) * 1.75;
+      }
+      if (o.type === 'lava') { const lv = o.group.getObjectByName('lava'); if (lv) lv.material.color.setHSL(0.05 + Math.sin(t * 5 + o.z0) * 0.02, 1, 0.52); }
+      if (animated && o.z0 > G.z + 2) continue;
       if (o.type === 'oncoming') {
         o.group.position.z += o.vel * dt; o.z0 += o.vel * dt; o.z1 += o.vel * dt;
         o.group.position.y = Math.abs(Math.sin(t * 17)) * 0.022;
@@ -3183,6 +3353,9 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
         }
         else if (o.type === 'spinner') { const horiz = Math.abs(Math.cos(t * 2.1 + o.phase)) > 0.72; if (horiz && G.y < 1.05 && G.sliding <= 0) crash(); }
         else if (o.type === 'train' || o.type === 'oncoming') { if (G.y < o.topY - 0.55) crash(); }
+        else if (o.type === 'rockfall' || o.type === 'rolling') { if (G.y < o.y1 - 0.2) crash(); }
+        else if (o.type === 'swing') { if (Math.abs(G.x - o.logX) < 0.95 && G.y < 1.25 && G.sliding <= 0) crash(); }
+        else if (o.type === 'lava') { if (G.y < 0.35 && G.jet <= 0) crash(); }
       }
       if (!o.passed && o.z1 < G.z - 0.4) {
         o.passed = true;
@@ -3198,6 +3371,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
         } else if (laneDiff > 1) G.nearMissChain = 0;
       }
     }
+    for (const o of obstacles) if (o.type === 'ice' && G.grounded && Math.abs(G.x - LANES[o.lane]) < 1.0 && G.z > o.z0 && G.z < o.z1) G.ice = 0.35;
     // coins
     for (const c of coinsArr) {
       if (c.taken || c.mesh.position.z > G.z + 48 || c.mesh.position.z < G.z - 8) continue;
@@ -3318,6 +3492,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     if (G.chase <= 0) { officer.group.visible = false; officer.blob.visible = false; }
   }
   if (visual) {
+    updateRings(frameDt);
     animateRunner(frameDt * (G.slowmo > 0 ? 0.45 : 1), t);
     updateAmbient(frameDt, t); updateGhost(frameDt, t); megaUpdate(frameDt, t);
     updateCamera(frameDt, t);
@@ -3588,14 +3763,17 @@ function buildBossCroc(tint,scale){
   g.scale.setScalar(scale); g.userData={head,jaw,tail}; return g;
 }
 const BOSS_TINTS=[0x2f9e44,0xb45309,0x7dd3fc,0x166534,0x581c87];
+const BOSS_NAMES=['🌴 Jungle Magarmachh','🏜️ Desert Magarmachh','🧊 Ice Magarmachh','🌑 Dark Forest Magarmachh','🌋 Volcano Magarmachh'];
+function clearBossTele(b){ if(b&&b.tele){ scene.remove(b.tele.mesh); if(b.tele.rock) scene.remove(b.tele.rock); b.tele=null; } }
 function startBoss(){
   const final = G.distance>=4900 && !MEGA._finalDone;
   const idx=Math.floor(G.distance/1000);
-  const hp=final?12:8;
+  const hp=final?14:Math.min(12,7+idx); // difficulty: har boss pehle se sakht
+  const name=final?'👑 FINAL BOSS — Magarmachh Raja':BOSS_NAMES[idx%BOSS_NAMES.length]+' Boss';
   const group=buildBossCroc(BOSS_TINTS[idx%BOSS_TINTS.length], final?1.55:1.25);
   scene.add(group);
-  MEGA.boss={group,hp,max:hp,t:0,atkT:2.2,tele:null,final,idx};
-  banner(final?'👑 FINAL BOSS! Giant Magarmachh!':'🐊 BOSS AA GAYA! Lane slam se bacho!',2600);
+  MEGA.boss={group,hp,max:hp,t:0,atkT:2.2,tele:null,final,idx,name,atkCount:0,lunge:0};
+  banner('🐊 '+name+' aa gaya! Attacks se bacho!',2800);
   AudioSys.tone(98,.7,'sawtooth',.22,55); G.shake=Math.max(G.shake,.5);
   updateBossHUD();
 }
@@ -3604,13 +3782,15 @@ function updateBossHUD(){
   if(!el){ el=document.createElement('div'); el.id='boss-bar'; el.innerHTML='<div id="boss-name">🐊 BOSS</div><div class="boss-track"><div id="boss-fill"></div></div>'; document.body.appendChild(el); }
   if(!MEGA.boss){ el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
-  $('boss-name').textContent=(MEGA.boss.final?'👑 FINAL BOSS':'🐊 Giant Crocodile Boss')+' · HP '+MEGA.boss.hp+'/'+MEGA.boss.max;
+  $('boss-name').textContent=MEGA.boss.name+' · HP '+MEGA.boss.hp+'/'+MEGA.boss.max;
   $('boss-fill').style.width=(MEGA.boss.hp/MEGA.boss.max*100)+'%';
 }
 function endBoss(win){
   const b=MEGA.boss; if(!b) return;
+  clearBossTele(b);
   scene.remove(b.group); MEGA.boss=null; updateBossHUD();
   if(win){
+    save.stats.bossWins++;
     const coins=b.final?1500:700, dia=b.final?25:10;
     save.bank+=coins; save.diamonds=(save.diamonds||0)+dia;
     if(b.final) MEGA._finalDone=true;
@@ -3627,7 +3807,9 @@ function updateBoss(dt,t){
   const b=MEGA.boss; if(!b) return;
   b.t+=dt;
   const g=b.group;
-  g.position.set(G.x*.55, Math.abs(Math.sin(t*7))*.18, G.z-7.5);
+  if(b.lunge>0) b.lunge=Math.max(0,b.lunge-dt*1.6);
+  const lungeK=Math.sin(clamp(b.lunge,0,1)*Math.PI);
+  g.position.set(G.x*.55, Math.abs(Math.sin(t*7))*.18+lungeK*.5, G.z-7.5+lungeK*5.6);
   g.rotation.y=Math.sin(t*1.4)*.16;
   g.userData.head.rotation.x=Math.sin(t*2.2)*.12;
   g.userData.jaw.position.y=-.42-Math.abs(Math.sin(t*3.2))*.22;
@@ -3635,28 +3817,61 @@ function updateBoss(dt,t){
   ['armL','armR'].forEach((n,i)=>{ const a=g.getObjectByName(n); if(a) a.rotation.x=Math.sin(t*7+(i?Math.PI:0))*.8; });
   if(b.tele){
     b.tele.t-=dt;
-    b.tele.mesh.material.opacity=.35+Math.abs(Math.sin(t*14))*.4;
+    b.tele.mesh.traverse(o=>{ if(o.material&&o.material.transparent) o.material.opacity=.35+Math.abs(Math.sin(t*14))*.4; });
     b.tele.mesh.position.z=G.z+16;
+    if(b.tele.rock){ const k=clamp(1-b.tele.t/b.tele.dur,0,1); b.tele.rock.position.set(LANES[b.tele.lane],9-k*k*8.2,G.z+1.2); b.tele.rock.rotation.x+=dt*4; }
     if(b.tele.t<=0){
-      const lane=b.tele.lane; scene.remove(b.tele.mesh); b.tele=null;
-      burst(LANES[lane],.4,G.z+1,60,0xef4444,3,4); G.shake=Math.max(G.shake,.65); AudioSys.tone(65,.4,'sine',.4,35);
-      if(G.lane===lane && G.y<.7 && G.jet<=0 && G.invuln<=0){ crash(); }
+      const type=b.tele.type, lane=b.tele.lane; clearBossTele(b);
+      let hit=false;
+      if(type==='slam'){ burst(LANES[lane],.4,G.z+1,60,0xef4444,3,4); hit=(G.lane===lane&&G.y<.7); }
+      else if(type==='charge'){ b.lunge=1; burst(G.x,.4,G.z-1,70,0xfb923c,3.4,4); hit=(G.y<.85); } // jump karke bacho
+      else { burst(LANES[lane],.5,G.z+1.2,60,0xa78bfa,3,4.4); hit=(G.lane===lane&&G.y<1.2&&G.sliding<=0); } // rock: slide/jump/lane
+      G.shake=Math.max(G.shake,.65); AudioSys.tone(65,.4,'sine',.4,35);
+      if(hit && G.jet<=0 && G.invuln<=0){ crash(); }
       else { b.hp--; toast('💥 Boss attack dodge! Boss HP '+b.hp); AudioSys.power(); updateBossHUD(); if(b.hp<=0){ endBoss(true); MEGA.bossNext=Math.floor(G.distance/1000+1)*1000; } }
-      b.atkT=rand(2.6,3.6);
+      b.atkT=Math.max(1.9,rand(2.6,3.6)-b.idx*.18); // aage ke boss tez attack karte hain
     }
   } else {
     b.atkT-=dt;
     if(b.atkT<=0){
+      b.atkCount++;
+      const type=['slam','charge','rock'][(b.atkCount+Math.floor(rand(0,2)))%3];
       const lane=Math.floor(rand(0,3));
-      const mesh=new THREE.Mesh(new THREE.PlaneGeometry(2.1,34),new THREE.MeshBasicMaterial({color:0xef4444,transparent:true,opacity:.5,depthWrite:false}));
-      mesh.rotation.x=-Math.PI/2; mesh.position.set(LANES[lane],.06,G.z+16); scene.add(mesh);
-      b.tele={lane,t:1.25,mesh}; banner('⚠️ Boss slam! Lane badlo!',1100); AudioSys.tone(880,.18,'square',.12,660);
+      const color=type==='slam'?0xef4444:type==='charge'?0xfb923c:0xa78bfa;
+      const width=type==='charge'?7.2:2.1;
+      const mesh=new THREE.Mesh(new THREE.PlaneGeometry(width,34),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.5,depthWrite:false}));
+      mesh.rotation.x=-Math.PI/2; mesh.position.set(type==='charge'?0:LANES[lane],.06,G.z+16); scene.add(mesh);
+      let rock=null;
+      if(type==='rock'){ rock=new THREE.Mesh(cachedGeo('fallRock',()=>new THREE.DodecahedronGeometry(0.85,0)),MAT.darkSteel); rock.castShadow=true; scene.add(rock); }
+      const dur=Math.max(.95,1.25-b.idx*.06);
+      b.tele={type,lane,t:dur,dur,mesh,rock};
+      banner(type==='slam'?'⚠️ Boss slam! Lane badlo!':type==='charge'?'⚠️ Boss CHARGE! Jump karo!':'⚠️ Boss ne patthar phenka! Slide ya lane badlo!',1200);
+      AudioSys.tone(880,.18,'square',.12,660);
     }
   }
   if(b.t>75) endBoss(false);
 }
 /* ---- Race ---- */
-function startRace(){
+function ensureTourney(){
+  if(!save.tourney||save.tourney.week!==weekKey()) save.tourney={week:weekKey(),bestPos:0,claimed:false};
+  return save.tourney;
+}
+function raceHTML(){
+  const tr=ensureTourney();
+  const hist=(save.raceHistory||[]).slice(0,5).map(r=>`<div class="row-item"><div class="grow"><div class="name">🏁 Position ${r.pos}/4</div><div class="sub">${r.date} · ${r.time}s</div></div></div>`).join('');
+  return `<p class="muted">Tiger, Cheetah aur Wolf ke saath 1000m race! Ye AI competitors hain (online multiplayer ke liye server chahiye).</p>
+  <h3 style="margin:14px 0 6px">🎚️ Difficulty chuno</h3>
+  <div class="row-item"><div class="grow"><div class="name">🟢 Easy</div><div class="sub">Dheere competitors, normal reward</div></div><button class="small-btn" data-race-diff="easy">Race ▶</button></div>
+  <div class="row-item"><div class="grow"><div class="name">🟡 Normal</div><div class="sub">Barabar ki takkar, 1.5× reward</div></div><button class="small-btn" data-race-diff="normal">Race ▶</button></div>
+  <div class="row-item"><div class="grow"><div class="name">🔴 Hard</div><div class="sub">Bahut tez competitors, 2× reward</div></div><button class="small-btn" data-race-diff="hard">Race ▶</button></div>
+  <h3 style="margin:18px 0 6px">🏆 Weekly Tournament</h3>
+  <div class="row-item"><div class="grow"><div class="name">${tr.bestPos?('Is hafte best position: '+tr.bestPos+'/4'):'Is hafte abhi race nahi ki'}</div>
+  <div class="sub">Position 1 = 🪙500+💎10 · Position 2 = 🪙250+💎5 (hafte mein ek baar)</div></div>
+  <button class="small-btn" data-tourney-claim="1" ${(!tr.bestPos||tr.bestPos>2||tr.claimed)?'disabled':''}>${tr.claimed?'Claimed ✓':'Claim 🏆'}</button></div>
+  <h3 style="margin:18px 0 6px">📋 Race History (wins: ${save.raceWins||0})</h3>${hist||'<p class="muted">Abhi koi race nahi</p>'}`;
+}
+function startRace(diff){
+  diff=diff||'normal';
   MEGA.mode='race'; MEGA._keepMode=true; startRun();
   const species=['tiger','cheetah','wolf'];
   const racers=species.map((sp,i)=>{
@@ -3664,7 +3879,7 @@ function startRace(){
     const x=[-3.7,3.7,-5.1][i]; a.position.set(x,0,0); scene.add(a);
     return {a,sp,x,dist:0,speed:rand(19,21.5),ph:rand(0,6)};
   });
-  MEGA.race={racers,finish:1000,count:3.2,done:false};
+  MEGA.race={racers,finish:1000,count:3.2,done:false,diff};
   G.state='countdown';
   banner('🏁 Race shuru hone wali hai… 3',900);
 }
@@ -3682,7 +3897,7 @@ function updateRace(dt,t){
     return;
   }
   if(G.state!=='playing'){ el.classList.add('hidden'); return; }
-  const diff=1+Math.min(.25,(save.raceWins||0)*.02);
+  const diff=(r.diff==='easy'?0.88:r.diff==='hard'?1.14:1.0)+Math.min(.15,(save.raceWins||0)*.015);
   r.racers.forEach(x=>{
     const rubber=clamp((G.distance-x.dist)*.004,-1.6,1.9);
     x.speed=clamp(x.speed+rand(-.6,.6)*dt,18.5,25.5*diff);
@@ -3698,7 +3913,11 @@ function updateRace(dt,t){
   el.classList.remove('hidden');
   if(!r.done && G.distance>=r.finish){
     r.done=true;
-    const rewards=[{c:800,d:15},{c:450,d:8},{c:250,d:4},{c:100,d:1}][pos-1];
+    const mult=r.diff==='hard'?2:r.diff==='normal'?1.5:1;
+    const base=[{c:800,d:15},{c:450,d:8},{c:250,d:4},{c:100,d:1}][pos-1];
+    const rewards={c:Math.round(base.c*mult),d:Math.round(base.d*mult)};
+    const tr=ensureTourney(); if(!tr.bestPos||pos<tr.bestPos) tr.bestPos=pos;
+    save.stats.cleanRuns++;
     save.bank+=rewards.c; save.diamonds=(save.diamonds||0)+rewards.d;
     if(pos===1) save.raceWins=(save.raceWins||0)+1;
     save.raceHistory=save.raceHistory||[]; save.raceHistory.unshift({pos,date:new Date().toLocaleDateString(),time:Math.round(G.runTime)}); save.raceHistory=save.raceHistory.slice(0,10);
@@ -3723,7 +3942,9 @@ const STORY_WORLDS=[
 ];
 function storyMission(w,i){
   const types=[{k:'distance',label:'m daudo',t:400+i*180+w*120},{k:'coins',label:'coins lo',t:25+i*12+w*8},{k:'score',label:'score banao',t:1500+i*700+w*500}];
-  const m=types[i%3]; return {...m,reward:120+i*40+w*60};
+  const m=types[i%3];
+  if(i===9) return {k:'distance',label:'m daudo — ⭐ FINAL CHALLENGE',t:Math.round((400+9*180+w*120)*1.6),reward:(120+9*40+w*60)*2,final:true};
+  return {...m,reward:120+i*40+w*60};
 }
 function storyDoneCount(w){ const d=(save.story&&save.story.done)||{}; let n=0; for(let i=0;i<10;i++) if(d[w+'-'+i]) n++; return n; }
 function storyUnlocked(w){ return w===0||storyDoneCount(w-1)>=3; }
@@ -3732,7 +3953,7 @@ function storyHTML(){
     const un=storyUnlocked(wi), done=storyDoneCount(wi);
     let missions='';
     if(un) for(let i=0;i<10;i++){ const m=storyMission(wi,i); const isDone=save.story&&save.story.done&&save.story.done[wi+'-'+i];
-      missions+=`<div class="row-item"><div class="grow"><div class="name">${isDone?'✅':'🎯'} Mission ${i+1}: ${m.t} ${m.label}</div><div class="sub">Reward 🪙${m.reward}</div></div><button class="small-btn" data-story="${wi}-${i}" ${isDone?'disabled':''}>${isDone?'Done':'Play ▶'}</button></div>`; }
+      missions+=`<div class="row-item"><div class="grow"><div class="name">${isDone?'✅':(i===9?'⭐':'🎯')} Mission ${i+1}${i===9?' — FINAL CHALLENGE':''}: ${m.t} ${m.label}</div><div class="sub">Reward 🪙${m.reward}</div></div><button class="small-btn" data-story="${wi}-${i}" ${isDone?'disabled':''}>${isDone?'Done':'Play ▶'}</button></div>`; }
     return `<h3 style="margin:16px 0 4px">${un?w.name:'🔒 '+w.name} <span class="sub">(${done}/10)</span></h3><div class="progress"><div style="width:${done*10}%"></div></div><p class="muted">${un?w.desc:'Pichhle world ke 3 mission poore karo'}</p>${missions}`;
   }).join('');
 }
@@ -3747,8 +3968,18 @@ function checkStoryEnd(){
   const s=MEGA.story; const val=s.k==='distance'?G.distance:s.k==='coins'?G.coins:G.score;
   if(val>=s.t){
     save.story=save.story||{done:{}}; save.story.done=save.story.done||{};
-    if(!save.story.done[s.w+'-'+s.i]){ save.story.done[s.w+'-'+s.i]=true; save.bank+=s.reward; save.diamonds=(save.diamonds||0)+2; persist(); refreshMenu();
-      setTimeout(()=>banner('🌟 Story Mission Complete! +🪙'+s.reward+' +💎2',3200),400); AudioSys.fanfare(); }
+    if(!save.story.done[s.w+'-'+s.i]){
+      const before=storyDoneCount(s.w);
+      save.story.done[s.w+'-'+s.i]=true; save.bank+=s.reward; save.diamonds=(save.diamonds||0)+2; save.stats.cleanRuns++;
+      const after=storyDoneCount(s.w);
+      let extra='';
+      if(after>=10 && !(save.story.worldBonus&&save.story.worldBonus[s.w])){
+        save.story.worldBonus=save.story.worldBonus||{}; save.story.worldBonus[s.w]=true;
+        save.bank+=1000; save.diamonds+=20; extra=' 👑 WORLD COMPLETE! +🪙1000 +💎20';
+        [0xfbbf24,0x38bdf8,0xf472b6].forEach((c,ci)=>setTimeout(()=>burst(G.x,2.6,G.z+2,90,c,4,6),ci*250));
+      } else if(before<3 && after>=3 && s.w<7) extra=' 🔓 Naya world unlock: '+STORY_WORLDS[s.w+1].name+'!';
+      persist(); refreshMenu();
+      setTimeout(()=>banner('🌟 Story Mission Complete! +🪙'+s.reward+' +💎2'+extra,3800),400); AudioSys.fanfare(); }
   }
   MEGA.story=null;
 }
@@ -3799,7 +4030,7 @@ function megaUpdate(dt,t){
 }
 function megaWire(){
   const race=$('btn-race'), story=$('btn-story');
-  if(race) race.onclick=()=>{ AudioSys.init(); clearRace(); startRace(); };
+  if(race) race.onclick=()=>{ AudioSys.init(); openPanel('🏁 Racing — AI Competitors',raceHTML(),'menu'); wirePanel(); };
   if(story) story.onclick=()=>{ AudioSys.init(); openPanel('📖 Story Mode — 8 Worlds',storyHTML(),'menu'); wirePanel(); };
   const rep=$('btn-replay'); if(rep) rep.onclick=()=>startReplay();
   const shot=$('btn-shot'); if(shot) shot.onclick=(e)=>{ e.stopPropagation(); takeScreenshot(); };

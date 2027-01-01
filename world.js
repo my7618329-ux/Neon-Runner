@@ -625,6 +625,19 @@ export function createWorld(env) {
     double(k) {
       [-0.2, 0.2].forEach((x) => k.add(star(), '#f59e0b', x, x * 0.6, x * 0.2, 0.75, 0.75, 1.3));
     },
+    invinc(k) { k.add(star(), '#f59e0b', 0, 0, 0, 1.35, 1.35, 1.5); k.add(G.torus(Math.PI * 2), '#fde047', 0, 0, 0, 0.85, 0.85, 0.5); },
+    finder(k) {
+      k.add(G.torus(Math.PI * 2), '#22c55e', 0, 0, 0, 0.8, 0.8, 0.45);
+      k.box('#f8fafc', 0, 0, 0.06, 0.62, 0.62, 0.08);
+      k.cone('#dc2626', 0, 0.17, 0.12, 0.13, 0.36, 4);
+      k.cone('#2563eb', 0, -0.17, 0.12, 0.13, 0.36, 4, Math.PI);
+    },
+    slowmo(k) {
+      k.add(G.torus(Math.PI * 2), '#38bdf8', 0, 0, 0, 0.8, 0.8, 0.45);
+      k.box('#f0f9ff', 0, 0, 0.05, 0.64, 0.64, 0.08);
+      k.box('#0369a1', 0, 0.14, 0.12, 0.07, 0.3, 0.05);
+      k.box('#0369a1', 0.11, 0, 0.12, 0.24, 0.07, 0.05);
+    },
   };
   function buildPickup(id, color) {
     const g = new THREE.Group(), k = kit();
