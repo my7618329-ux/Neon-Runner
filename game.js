@@ -1,7 +1,7 @@
 // Neon Metro Runner — an original 3D endless runner.
 // All art is procedural (canvas textures + geometry). No copied assets.
 import * as THREE from 'three';
-import { createWorld, PLACES, SEGS_PER_PLACE, TRAIN_TOP } from './world.js?v=play1';
+import { createWorld, PLACES, SEGS_PER_PLACE, TRAIN_TOP } from './world.js?v=qa1';
 
 /* ---------------- persistence (Poki-safe: incognito may block storage) ---------------- */
 const SAVE_KEY = 'neon-metro-runner-v1';
@@ -31,7 +31,24 @@ try {
   if (!Array.isArray(save.achClaimed)) save.achClaimed = [];
   if (!Array.isArray(save.rewardHistory)) save.rewardHistory = [];
   if (!save.rewardCal || typeof save.rewardCal !== 'object') save.rewardCal = { day: 0, lastClaim: '', streak: 0, totalClaims: 0 };
-} catch (e) { /* storage unavailable — play session-only */ }
+  // QA: corrupt/old saves must never produce NaN balances or crashes.
+  const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) && v >= 0) ? v : d;
+  save.best = num(save.best, 0); save.bank = Math.floor(num(save.bank, 0)); save.diamonds = Math.floor(num(save.diamonds, 0));
+  save.raceWins = Math.floor(num(save.raceWins, 0));
+  for (const k of Object.keys(save.stats)) save.stats[k] = num(save.stats[k], 0);
+  save.settings.music = Math.min(1, num(save.settings.music, 0.55));
+  save.settings.sfx = Math.min(1, num(save.settings.sfx, 0.8));
+  if (!['auto','low','medium','high'].includes(save.settings.quality)) save.settings.quality = 'auto';
+  if (!['follow','front','side','speed'].includes(save.settings.camera)) save.settings.camera = 'follow';
+  for (const k of ['owned','missionsClaimed','achievements']) if (!Array.isArray(save[k])) save[k] = k === 'owned' ? ['classic'] : [];
+  if (!save.story.worldBonus || typeof save.story.worldBonus !== 'object') save.story.worldBonus = {};
+  save.rewardCal.day = Math.min(30, Math.floor(num(save.rewardCal.day, 0)));
+  save.rewardCal.streak = Math.floor(num(save.rewardCal.streak, 0));
+  save.rewardCal.totalClaims = Math.floor(num(save.rewardCal.totalClaims, 0));
+  if (typeof save.rewardCal.lastClaim !== 'string') save.rewardCal.lastClaim = '';
+  save.records = save.records.filter((r) => r && Number.isFinite(r.score)).slice(0, 50);
+  save.rewardHistory = save.rewardHistory.slice(0, 50);
+} catch (e) { save = defaultSave(); /* storage unavailable/corrupt — play session-only */ }
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 
 /* ---------------- DOM helpers ---------------- */
@@ -4323,11 +4340,11 @@ async function boot() {
     }
     syncCoins();
     renderer.render(scene, camera);
-    if (save.settings.fps) updateFpsOverlay(rawDt);
+    updateFpsOverlay(rawDt); // always: hides itself when toggled off
   });
 }
 boot().catch((err) => {
-  $('load-text').textContent = 'Failed to load: ' + err.message;
+  $('load-text').textContent = 'Load nahi hua — internet check karke page refresh karo. (' + err.message + ')';
   console.error(err);
 });
 
