@@ -89,30 +89,38 @@ kbd{background:#1e293b;border:1px solid #475569;border-bottom-width:3px;border-r
 
 
 
-/* Sheru Fashion Store: bottom sheet, croc+Sheru visible above */
-#panel-wrap.shop-mode{justify-content:flex-end;padding:0;background:linear-gradient(180deg,rgba(5,8,28,0) 40%,rgba(5,8,28,.35));cursor:grab}
+/* Sheru Fashion Store: 45vh bottom sheet, Sheru full body visible above */
+#panel-wrap.shop-mode{justify-content:flex-end;padding:0;background:linear-gradient(180deg,rgba(5,8,28,0) 40%,rgba(5,8,28,.35));cursor:grab;touch-action:none}
 #panel-wrap.shop-mode:active{cursor:grabbing}
-#panel-wrap.shop-mode .panel{width:min(720px,100vw);max-height:58vh;border-radius:24px 24px 0 0;background:rgba(13,18,43,.88);backdrop-filter:blur(6px);padding:14px 14px calc(14px + env(safe-area-inset-bottom));animation:shopUp .28s ease}
+#panel-wrap.shop-mode .panel{width:min(720px,100vw);max-height:45vh;max-height:45dvh;border-radius:24px 24px 0 0;background:rgba(13,18,43,.90);backdrop-filter:blur(6px);padding:10px 14px calc(12px + env(safe-area-inset-bottom));animation:shopUp .28s ease}
+#panel-wrap.shop-mode .panel-head{margin-bottom:6px}
+#panel-wrap.shop-mode .panel-head h2{font-size:22px}
 @keyframes shopUp{from{transform:translateY(46px);opacity:.4}to{transform:none;opacity:1}}
-.shop-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.shop-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .shop-coins{background:rgba(251,191,36,.16);border:1px solid rgba(251,191,36,.55);border-radius:99px;padding:7px 16px;font-weight:900;color:#fde68a}
 .shop-views{display:flex;gap:7px}
 .view-btn{cursor:pointer;border:1px solid var(--line);background:rgba(20,30,70,.85);color:#fff;border-radius:99px;padding:8px 15px;font-weight:800;font-size:14px;min-height:40px}
 .view-btn:active{transform:scale(.95)}
-.shop-hint{margin:8px 2px 4px;text-align:center}
-.shop-tabs{display:flex;gap:8px;overflow-x:auto;padding:8px 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-.shop-tabs::-webkit-scrollbar{display:none}
-.shop-tab{flex:none;cursor:pointer;border:1px solid var(--line);background:rgba(20,30,70,.8);color:#dbeafe;border-radius:99px;padding:10px 17px;font-weight:900;font-size:15px;min-height:44px;transition:background .15s,transform .08s}
+.shop-hint{margin:6px 2px 2px;text-align:center;cursor:grab}
+/* Tabs wrap onto 2 rows so every category is visible (no off-panel overflow) */
+.shop-tabs{display:flex;flex-wrap:wrap;gap:7px;padding:7px 2px}
+.shop-tab{flex:1 1 21%;cursor:pointer;border:1px solid var(--line);background:rgba(20,30,70,.8);color:#dbeafe;border-radius:99px;padding:9px 6px;font-weight:900;font-size:14px;min-height:42px;white-space:nowrap;transition:background .15s,transform .08s}
 .shop-tab.active{background:linear-gradient(180deg,#f472b6,#db2777);color:#fff;border-color:#f9a8d4}
 .shop-tab:active{transform:scale(.95)}
 .shop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px;padding:4px 2px 8px}
+/* Reserve room so the sticky preview bar never covers the last grid row */
+.shop-grid.has-preview{padding-bottom:88px}
 .shop-card{background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.13);border-radius:16px;padding:12px 10px;text-align:center;cursor:pointer;transition:transform .1s,border-color .15s,background .15s}
 .shop-card:active{transform:scale(.97)}
 .shop-card.selected{border-color:var(--cyan);background:rgba(34,211,238,.14)}
 .shop-card.equipped{border-color:#4ade80;background:rgba(74,222,128,.12)}
-.shop-icon{height:56px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:32px;margin-bottom:8px;text-shadow:0 2px 8px rgba(0,0,0,.45)}
+.shop-card.locked{opacity:.78}
+.shop-card.locked .shop-icon{filter:grayscale(.45)}
+.shop-icon{height:56px;border-radius:13px;display:flex;align-items:center;justify-content:center;margin-bottom:8px;overflow:hidden}
+.shop-icon-disc{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:27px;border:2px solid rgba(255,255,255,.65);box-shadow:0 3px 10px rgba(0,0,0,.4),inset 0 -6px 12px rgba(0,0,0,.25);text-shadow:0 2px 6px rgba(0,0,0,.45)}
 .shop-name{font-weight:800;font-size:14px;line-height:1.25;min-height:35px}
 .shop-price{color:#fde68a;font-weight:800;font-size:13px;margin:4px 0 9px}
 .shop-card .small-btn{width:100%;padding:11px 8px;font-size:15px}
-.shop-preview-bar{position:sticky;bottom:0;display:flex;justify-content:space-between;align-items:center;gap:12px;background:rgba(8,47,73,.94);border:1px solid var(--cyan);border-radius:15px;padding:11px 14px;margin-top:6px;font-size:15px}
-@media(max-width:520px){#panel-wrap.shop-mode .panel{max-height:62vh}.shop-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}}
+.small-btn.cant-afford{filter:grayscale(.85);opacity:.55}
+.shop-preview-bar{position:sticky;bottom:0;display:flex;justify-content:space-between;align-items:center;gap:12px;background:rgba(8,47,73,.96);border:1px solid var(--cyan);border-radius:15px;padding:11px 14px;margin-top:6px;font-size:15px;box-shadow:0 -8px 24px rgba(0,0,0,.45)}
+@media(max-width:520px){.shop-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}.shop-tab{flex-basis:30%;font-size:13px}}

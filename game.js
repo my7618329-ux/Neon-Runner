@@ -960,7 +960,7 @@ const SPECIAL_OUTFITS = [
 // hero preset uses red boots alias
 SHOP_ITEMS.push({ id: 'boots_red2', cat: 'shoes', slot: 'shoes', name: 'Hero Boots', icon: '🥾', price: 700, style: 'boots', color: 0xb91c1c, color2: 0x450a0a });
 const shopItemById = (id) => SHOP_ITEMS.find((x) => x.id === id);
-const shopState = { open: false, cat: 'shirts', preview: null, selected: null, rotY: Math.PI + 0.18 };
+const shopState = { open: false, cat: 'shirts', preview: null, selected: null, rotY: Math.PI + 0.18, rotTarget: Math.PI + 0.18 };
 const clothMatCache = new Map();
 function clothTexture(item) {
   if (!item.pattern) return null;
@@ -1143,12 +1143,25 @@ function applySheruClothes(equipped) {
 
 function animateGLB(dt, t, sliding) {
   if (G.state === 'menu') {
-    const shopX = shopState.open ? -0.30 : -0.85;
-    runner.group.position.set(shopX, 0, G.z + 0.6);
-    runner.group.rotation.set(0, shopState.open ? shopState.rotY : Math.PI + 0.18, 0);
-    runner.blob.position.set(shopX, 0.03, G.z + 0.6);
+    if (shopState.open) {
+      // Shop preview: Sheru centred, closer to camera and scaled up;
+      // shop camera (updateCamera) frames head-to-shoes above the sheet.
+      let d = (shopState.rotTarget - shopState.rotY) % (Math.PI * 2);
+      if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2;
+      shopState.rotY += d * Math.min(1, dt * 7);
+      runner.group.position.set(0, 0, G.z - 0.2);
+      runner.group.scale.setScalar(1.12);
+      runner.group.rotation.set(0, shopState.rotY, 0);
+      runner.blob.position.set(0, 0.03, G.z - 0.2);
+      runner.blob.scale.set(1.12, 1.29, 1);
+    } else {
+      runner.group.position.set(-0.85, 0, G.z + 0.6);
+      runner.group.scale.setScalar(1);
+      runner.group.rotation.set(0, Math.PI + 0.18, 0);
+      runner.blob.position.set(-0.85, 0.03, G.z + 0.6);
+    }
     setGLBClip('Idle', 1);
-    officer.group.visible = true; officer.blob.visible = true;
+    officer.group.visible = !shopState.open; officer.blob.visible = !shopState.open;
     officer.group.position.set(0.95, 0, G.z + 0.35);
     officer.group.rotation.set(0, Math.PI - 0.22, 0);
     officer.blob.position.set(0.95, 0.03, G.z + 0.35);
@@ -1864,6 +1877,14 @@ function shopOwned(id) {
   return !it || it.price === 0 || save.sheruOwned.includes(id);
 }
 function shopEquippedId(slot) { return save.sheruEquipped[slot] || null; }
+const hexCss = (c) => '#' + (c === undefined || c === null ? 0x334155 : c).toString(16).padStart(6, '0');
+// Coloured disc behind the emoji so the icon colour matches the item name
+// (e.g. red disc + 👕 for Red T-Shirt, blue disc + 👖 for Blue Jeans).
+function shopIconHTML(icon, color, color2) {
+  const c1 = hexCss(color), c2 = hexCss(color2 !== undefined ? color2 : color);
+  return `<div class="shop-icon" style="background:linear-gradient(135deg,${c1},${c2})"><span class="shop-icon-disc" style="background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.55),${c1} 62%,${c2})">${icon}</span></div>`;
+}
+const SPECIAL_COLORS = { sp_police: 0x1e3a8a, sp_hero: 0x2563eb, sp_racing: 0x06b6d4, sp_football: 0xdc2626, sp_business: 0x1f2937, sp_street: 0x7c3aed, sp_royal: 0xf59e0b, sp_ninja: 0x111827 };
 function shopHTML() {
   const cat = shopState.cat;
   const preview = shopState.preview || save.sheruEquipped;
@@ -1886,37 +1907,38 @@ function shopHTML() {
       OUTFITS.map((o) => {
         const owned = save.owned.includes(o.id);
         const active = save.outfit === o.id;
-        const hex = '#' + o.jacket.toString(16).padStart(6, '0');
-        return `<div class="shop-card ${active ? 'equipped' : ''}" data-outfit-card="${o.id}">
-          <div class="shop-icon" style="background:linear-gradient(135deg,${hex},#${o.cap.toString(16).padStart(6, '0')})">🤵</div>
+        const cant = !owned && !active && save.bank < o.price;
+        return `<div class="shop-card ${active ? 'equipped' : ''} ${cant ? 'locked' : ''}" data-outfit-card="${o.id}">
+          ${shopIconHTML('🤵', o.jacket, o.cap)}
           <div class="shop-name">${o.name}</div>
-          <div class="shop-price">${active ? 'Equipped ✓' : owned ? 'Owned' : '🪙 ' + o.price}</div>
-          <button class="small-btn ${active ? 'blue' : ''}" data-outfit="${o.id}" ${active ? 'disabled' : ''}>${active ? 'Equipped ✓' : owned ? 'Equip' : 'Buy'}</button></div>`;
+          <div class="shop-price">${active ? 'Equipped ✓' : owned ? 'Owned' : (cant ? '🔒 ' : '') + '🪙 ' + o.price}</div>
+          <button class="small-btn ${active ? 'blue' : ''} ${cant ? 'cant-afford' : ''}" data-outfit="${o.id}" ${active ? 'disabled' : ''}>${active ? 'Equipped ✓' : owned ? 'Equip' : cant ? '🔒 Buy' : 'Buy'}</button></div>`;
       }).join('') + `</div>`;
     return html;
   }
   if (cat === 'special') {
-    html += `<div class="shop-grid">` + SPECIAL_OUTFITS.map((sp) => {
+    html += `<div class="shop-grid ${sel ? 'has-preview' : ''}">` + SPECIAL_OUTFITS.map((sp) => {
       const owned = save.sheruOwned.includes(sp.id);
       const equipped = Object.entries(sp.preset).every(([slot, id]) => save.sheruEquipped[slot] === id);
       const isSel = sel && sel.kind === 'special' && sel.id === sp.id;
-      return `<div class="shop-card ${equipped ? 'equipped' : ''} ${isSel ? 'selected' : ''}" data-special="${sp.id}">
-        <div class="shop-icon">${sp.icon}</div>
+      const cant = !owned && !equipped && save.bank < sp.price;
+      return `<div class="shop-card ${equipped ? 'equipped' : ''} ${isSel ? 'selected' : ''} ${cant ? 'locked' : ''}" data-special="${sp.id}">
+        ${shopIconHTML(sp.icon, SPECIAL_COLORS[sp.id] || 0x334155)}
         <div class="shop-name">${sp.name}</div>
-        <div class="shop-price">${equipped ? 'Equipped ✓' : owned ? 'Owned' : '🪙 ' + sp.price.toLocaleString()}</div>
-        <button class="small-btn ${equipped ? 'blue' : ''}" data-special-buy="${sp.id}" ${equipped ? 'disabled' : ''}>${equipped ? 'Equipped ✓' : owned ? 'Equip' : 'Buy'}</button></div>`;
+        <div class="shop-price">${equipped ? 'Equipped ✓' : owned ? 'Owned' : (cant ? '🔒 ' : '') + '🪙 ' + sp.price.toLocaleString()}</div>
+        <button class="small-btn ${equipped ? 'blue' : ''} ${cant ? 'cant-afford' : ''}" data-special-buy="${sp.id}" ${equipped ? 'disabled' : ''}>${equipped ? 'Equipped ✓' : owned ? 'Equip' : cant ? '🔒 Buy' : 'Buy'}</button></div>`;
     }).join('') + `</div>`;
   } else {
-    html += `<div class="shop-grid">` + SHOP_ITEMS.filter((it) => it.cat === cat).map((it) => {
+    html += `<div class="shop-grid ${sel ? 'has-preview' : ''}">` + SHOP_ITEMS.filter((it) => it.cat === cat).map((it) => {
       const owned = shopOwned(it.id);
       const equipped = shopEquippedId(it.slot) === it.id || (it.style === 'none' && !shopEquippedId(it.slot));
       const previewing = preview[it.slot] === it.id;
-      const hex = it.color ? '#' + it.color.toString(16).padStart(6, '0') : '#334155';
-      return `<div class="shop-card ${equipped ? 'equipped' : ''} ${previewing && !equipped ? 'selected' : ''}" data-item="${it.id}">
-        <div class="shop-icon" style="background:linear-gradient(135deg,${hex},rgba(255,255,255,.25))">${it.icon}</div>
+      const cant = !owned && !equipped && save.bank < it.price;
+      return `<div class="shop-card ${equipped ? 'equipped' : ''} ${previewing && !equipped ? 'selected' : ''} ${cant ? 'locked' : ''}" data-item="${it.id}">
+        ${shopIconHTML(it.icon, it.color !== undefined ? it.color : 0xf8fafc, it.color2)}
         <div class="shop-name">${it.name}</div>
-        <div class="shop-price">${equipped ? 'Equipped ✓' : owned ? (it.price === 0 ? 'Free' : 'Owned') : '🪙 ' + it.price.toLocaleString()}</div>
-        <button class="small-btn ${equipped ? 'blue' : ''}" data-item-buy="${it.id}" ${equipped ? 'disabled' : ''}>${equipped ? 'Equipped ✓' : owned ? 'Equip' : 'Buy'}</button></div>`;
+        <div class="shop-price">${equipped ? 'Equipped ✓' : owned ? (it.price === 0 ? 'Free' : 'Owned') : (cant ? '🔒 ' : '') + '🪙 ' + it.price.toLocaleString()}</div>
+        <button class="small-btn ${equipped ? 'blue' : ''} ${cant ? 'cant-afford' : ''}" data-item-buy="${it.id}" ${equipped ? 'disabled' : ''}>${equipped ? 'Equipped ✓' : owned ? 'Equip' : cant ? '🔒 Buy' : 'Buy'}</button></div>`;
     }).join('') + `</div>`;
   }
   if (sel) {
@@ -1927,8 +1949,9 @@ function shopHTML() {
       ? (SPECIAL_OUTFITS.find((x) => x.id === sel.id) || {}).price
       : (shopItemById(sel.id) || {}).price;
     const owned = sel.kind === 'special' ? save.sheruOwned.includes(sel.id) : shopOwned(sel.id);
-    html += `<div class="shop-preview-bar"><span>👀 Preview: <b>${name || ''}</b>${owned ? '' : ' · 🪙 ' + (price || 0).toLocaleString()}</span>
-      <button class="small-btn" id="shop-preview-action">${owned ? 'Equip' : 'Buy & Equip'}</button></div>`;
+    const cant = !owned && save.bank < (price || 0);
+    html += `<div class="shop-preview-bar"><span>👀 Preview: <b>${name || ''}</b>${owned ? '' : ' · ' + (cant ? '🔒 ' : '') + '🪙 ' + (price || 0).toLocaleString()}</span>
+      <button class="small-btn ${cant ? 'cant-afford' : ''}" id="shop-preview-action">${owned ? 'Equip' : cant ? '🔒 Buy & Equip' : 'Buy & Equip'}</button></div>`;
   }
   return html;
 }
@@ -1936,12 +1959,14 @@ function refreshShop() {
   $('panel-title').textContent = '🦁 Sheru Fashion Store';
   $('panel-body').innerHTML = shopHTML();
   wirePanel();
+  const activeTab = $('panel-body').querySelector('.shop-tab.active');
+  if (activeTab) activeTab.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 function openShop() {
   shopState.open = true;
   shopState.preview = { ...save.sheruEquipped };
   shopState.selected = null;
-  shopState.rotY = Math.PI + 0.18;
+  shopState.rotY = Math.PI + 0.18; shopState.rotTarget = shopState.rotY;
   $('panel-wrap').classList.add('shop-mode');
   openPanel('🦁 Sheru Fashion Store', shopHTML(), 'menu');
   wirePanel();
@@ -2049,7 +2074,7 @@ function wirePanel() {
     shopState.cat = b.dataset.cat; AudioSys.click(); refreshShop();
   });
   $('panel-body').querySelectorAll('[data-view]').forEach((b) => b.onclick = () => {
-    shopState.rotY = b.dataset.view === 'front' ? Math.PI : b.dataset.view === 'back' ? 0 : Math.PI / 2;
+    shopState.rotTarget = b.dataset.view === 'front' ? Math.PI : b.dataset.view === 'back' ? 0 : Math.PI / 2;
     AudioSys.click();
   });
   $('panel-body').querySelectorAll('[data-item]').forEach((card) => card.onclick = (e) => {
@@ -2537,12 +2562,24 @@ function animateRunner(dt, t) {
   }
   if (runner.glbReady) { animateGLB(dt, t, sliding); return; }
   if (G.state === 'menu') {
-    // Tap-to-play scene: Sheru + officer standing side by side, facing the camera.
-    runner.group.position.set(-0.85, 0, G.z + 0.6);
-    runner.group.rotation.set(0, Math.PI + 0.18, 0);
-    runner.blob.position.set(-0.85, 0.03, G.z + 0.6);
+    // Tap-to-play scene: Sheru + croc side by side; shop = Sheru solo preview.
+    if (shopState.open) {
+      let d = (shopState.rotTarget - shopState.rotY) % (Math.PI * 2);
+      if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2;
+      shopState.rotY += d * Math.min(1, dt * 7);
+      runner.group.position.set(0, 0, G.z - 0.2);
+      runner.group.scale.setScalar(1.12);
+      runner.group.rotation.set(0, shopState.rotY, 0);
+      runner.blob.position.set(0, 0.03, G.z - 0.2);
+      runner.blob.scale.set(1.12, 1.29, 1);
+    } else {
+      runner.group.position.set(-0.85, 0, G.z + 0.6);
+      runner.group.scale.setScalar(1);
+      runner.group.rotation.set(0, Math.PI + 0.18, 0);
+      runner.blob.position.set(-0.85, 0.03, G.z + 0.6);
+    }
     poseIdle(p, t, false);
-    officer.group.visible = true; officer.blob.visible = true;
+    officer.group.visible = !shopState.open; officer.blob.visible = !shopState.open;
     officer.group.position.set(0.95, 0, G.z + 0.35);
     officer.group.rotation.set(0, Math.PI - 0.22, 0);
     officer.blob.position.set(0.95, 0.03, G.z + 0.35);
@@ -2613,8 +2650,15 @@ function updateCamera(dt, t) {
   if (G.shake > 0) G.shake -= dt * 2.2;
   const shakeAmp = save.settings.shake ? Math.max(0, G.shake) * 0.32 : 0;
   const sx = rand(-shakeAmp, shakeAmp), sy = rand(-shakeAmp, shakeAmp);
-  if (G.state === 'menu') {
-    // Front view of Sheru + officer standing on the track.
+  if (G.state === 'menu' && shopState.open) {
+    // Shop preview camera: pulled back + tilted so Sheru's full body
+    // (head to shoes) sits in the top ~55% above the 45vh bottom sheet,
+    // on both mobile portrait and desktop (vertical FOV framing).
+    camera.position.set(0, 1.10, G.z - 8.2);
+    camera.lookAt(0, 0.15, G.z - 0.2);
+    camera.fov = lerp(camera.fov, 50, dt * 4);
+  } else if (G.state === 'menu') {
+    // Front view of Sheru + croc standing on the track.
     camera.position.set(Math.sin(t * 0.35) * 0.7, 2.15 + Math.sin(t * 0.6) * 0.12, G.z - 6.4);
     camera.lookAt(0.05, 1.15, G.z + 0.6);
     camera.fov = lerp(camera.fov, 55, dt * 3);
@@ -2638,11 +2682,15 @@ function wireButtons() {
   let shopDragX = null;
   const wrap = $('panel-wrap');
   wrap.addEventListener('pointerdown', (e) => {
-    if (shopState.open && (e.target === wrap || e.target.classList.contains('shop-hint'))) shopDragX = e.clientX;
+    if (shopState.open && (e.target === wrap || e.target.classList.contains('shop-hint'))) {
+      shopDragX = e.clientX;
+      try { wrap.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+    }
   });
   wrap.addEventListener('pointermove', (e) => {
     if (shopDragX === null || !shopState.open) return;
     shopState.rotY += (e.clientX - shopDragX) * 0.012;
+    shopState.rotTarget = shopState.rotY;
     shopDragX = e.clientX;
   });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) =>
