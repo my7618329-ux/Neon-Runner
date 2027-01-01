@@ -1,7 +1,7 @@
 // Neon Metro Runner — an original 3D endless runner.
 // All art is procedural (canvas textures + geometry). No copied assets.
 import * as THREE from 'three';
-import { createWorld, PLACES, SEGS_PER_PLACE, TRAIN_TOP } from './world.js?v=qa1';
+import { createWorld, PLACES, SEGS_PER_PLACE, TRAIN_TOP } from './world.js?v=qa2';
 
 /* ---------------- persistence (Poki-safe: incognito may block storage) ---------------- */
 const SAVE_KEY = 'neon-metro-runner-v1';
@@ -549,7 +549,7 @@ function recycleTrack() {
 // Hero "Sheru Bhai": upright white lion, premium white 3-piece suit, gold chains, sunglasses.
 // Shop outfits recolour the suit only (classic = reference white suit).
 const OUTFITS = [
-  { id: 'classic', name: 'White Suit', price: 0, jacket: 0xf6f1e7, cap: 0xefe7d8, shoes: 0xfbf8f1, pants: 0xf2ecdf },
+  { id: 'classic', name: 'White Suit', price: 0, jacket: 0xece0c8, cap: 0xc9a24d, shoes: 0xf5efe0, pants: 0xdccfb2 }, // QA: fallback barf mein ghule nahi, halka contrast
   { id: 'sunset', name: 'Blue Suit', price: 150, jacket: 0x1d4ed8, cap: 0x1e3a8a, shoes: 0x111827, pants: 0x1e3a8a },
   { id: 'violet', name: 'Violet Suit', price: 300, jacket: 0x7c3aed, cap: 0x4c1d95, shoes: 0x111827, pants: 0x5b21b6 },
   { id: 'gold', name: 'Green Suit', price: 600, jacket: 0x15803d, cap: 0x14532d, shoes: 0x3f2a14, pants: 0x166534 },
@@ -577,9 +577,9 @@ function buildRunner() {
   const jacketM = runner.mats.jacket, waistM = runner.mats.cap;
   const shoeM = runner.mats.shoes, pantsM = runner.mats.pants;
   const shirtM = std({ color: 0xffffff, roughness: 0.55 });
-  const fur = std({ color: 0xf7f1e3, roughness: 0.8, envMapIntensity: 0.4 }); // fur sheen
-  const furLight = std({ color: 0xfffdf6, roughness: 0.78, envMapIntensity: 0.45 });
-  const maneMats = [0xf6ecd7, 0xefe0c2, 0xe4d0a8, 0xfbf5e6].map((c) => std({ color: c, roughness: 0.85, envMapIntensity: 0.35 }));
+  const fur = std({ color: 0xe9d8b8, roughness: 0.8, envMapIntensity: 0.4 }); // fur sheen
+  const furLight = std({ color: 0xf7ecd2, roughness: 0.78, envMapIntensity: 0.45 });
+  const maneMats = [0xd9b978, 0xc9a45c, 0xb98f45, 0xe6cd96] // QA: sunehra-bhoora mane, safed barf se alag dikhe.map((c) => std({ color: c, roughness: 0.85, envMapIntensity: 0.35 }));
   const noseM = std({ color: 0x8a4f47, roughness: 0.4 });
   const dark = std({ color: 0x17110c, roughness: 0.3 });
   const amber = std({ color: 0xe09a1e, roughness: 0.15, emissive: 0x6a3400, emissiveIntensity: 0.6 });
@@ -610,6 +610,8 @@ function buildRunner() {
     tail.rotation.x = 0.10; tail.rotation.z = s * 0.05; hips.add(tail);
   });
   hips.add(box(0.46, 0.05, 0.03, waistM, 0, 0.10, -0.20, false));    // back waist seam
+  hips.add(box(0.50, 0.07, 0.40, soleM, 0, 0.17, 0, false));          // QA: dark belt, peeche se saaf dikhe
+  hips.add(box(0.09, 0.06, 0.03, gold, 0, 0.17, -0.21, false));       // belt buckle (back)
 
   // Lion tail emerging behind the suit, cream tuft at the end.
   const tailBase = new THREE.Group(); tailBase.position.set(0, 0.10, -0.20); hips.add(tailBase);
@@ -809,7 +811,7 @@ async function loadSheruGLB() {
   try {
     const [{ GLTFLoader }, modelMod] = await Promise.all([
       import('three/addons/loaders/GLTFLoader.js'),
-      import('./sheru-model.js'),
+      import('./sheru-model.js?v=qa2'),
     ]);
     const b64 = modelMod.SHERU_GLB_BASE64;
     const bin = atob(b64);
@@ -828,7 +830,8 @@ async function loadSheruGLB() {
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         ms.forEach((m) => {
           if (m && !mats.includes(m)) mats.push(m);
-          if (m && m.map) m.map.anisotropy = Math.min(PHONE ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
+          if (m && m.map) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = Math.min(PHONE ? 2 : 4, renderer.capabilities.getMaxAnisotropy()); m.map.needsUpdate = true; }
+          if (m && m.emissiveMap) m.emissiveMap.colorSpace = THREE.SRGBColorSpace;
           if (m && m.isMeshStandardMaterial) { m.roughness = Math.min(Math.max(m.roughness, 0.34), 0.72); m.envMapIntensity = 0.85; } // fur/suit sheen, model waisa hi
         });
       }
@@ -855,6 +858,7 @@ async function loadSheruGLB() {
   } catch (e) {
     console.warn('Sheru GLB load failed, procedural hero fallback:', e);
     runner.glbReady = false;
+    if (!runner._glbRetry) { runner._glbRetry = true; setTimeout(() => { if (!runner.glbReady) loadSheruGLB(); }, 2500); } // QA: ek retry
   }
 }
 /* ---- Exact uploaded GLB chaser (Crocodile_Rigged.glb, embedded base64) ---- */
@@ -882,7 +886,7 @@ async function loadCrocGLB() {
   try {
     const [{ GLTFLoader }, modelMod] = await Promise.all([
       import('three/addons/loaders/GLTFLoader.js'),
-      import('./crocodile-model.js'),
+      import('./crocodile-model.js?v=qa2'),
     ]);
     const b64 = modelMod.CROCODILE_GLB_BASE64;
     const bin = atob(b64);
@@ -899,7 +903,8 @@ async function loadCrocGLB() {
         o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         ms.forEach((m) => {
-          if (m && m.map) m.map.anisotropy = Math.min(PHONE ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
+          if (m && m.map) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = Math.min(PHONE ? 2 : 4, renderer.capabilities.getMaxAnisotropy()); m.map.needsUpdate = true; }
+          if (m && m.emissiveMap) m.emissiveMap.colorSpace = THREE.SRGBColorSpace;
           if (m && m.isMeshStandardMaterial) { m.roughness = Math.min(Math.max(m.roughness, 0.34), 0.72); m.envMapIntensity = 0.85; } // fur/suit sheen, model waisa hi
         });
       }
@@ -920,6 +925,7 @@ async function loadCrocGLB() {
   } catch (e) {
     console.warn('Crocodile GLB load failed, procedural officer fallback:', e);
     officer.glbReady = false;
+    if (!officer._glbRetry) { officer._glbRetry = true; setTimeout(() => { if (!officer.glbReady) loadCrocGLB(); }, 2500); }
   }
 }
 function animateCroc(dt) {
@@ -2212,6 +2218,25 @@ function prewarm() {
 
 /* Spawn patterns — always leave a survivable path. */
 function spawnPattern(z) {
+  // QA: pehle 150m hamesha naram/tutorial — ek hi rukawat, saaf raasta,
+  // koi full-width ya achanak band lane nahi. (z = track position, reset par 0)
+  if (z < 80) {           // ~62m: side lane mein cones, beech saaf
+    makeCones(0, z);
+    spawnCoins(1, z - 4, 7, 0.85, false);
+    return 34;
+  }
+  if (z < 114) {          // ~96m: beech mein jumpable barrier, dono side saaf
+    makeBarrier(1, z);
+    spawnCoins(1, z - 4.2, 5, 0.8, true);
+    spawnCoins(0, z - 3, 5, 0.85, false);
+    return 34;
+  }
+  if (z < 150) {          // ~130m: beech mein slideable sign, dono side saaf
+    makeSign(1, z);
+    spawnCoins(1, z - 2, 4, 0.55, false);
+    spawnCoins(2, z - 3, 5, 0.85, false);
+    return 36;
+  }
   const lanes = [0, 1, 2];
   const free = pick(lanes);
   const others = lanes.filter((l) => l !== free);
@@ -2279,6 +2304,11 @@ function spawnPattern(z) {
     spawnCoins(free, z - 3, 6, 0.85, false);
     if (kind === 'lava') spawnCoins(pick(others), z - 4.2, 5, 0.8, true);
     return rand(34, 42) - diff * 3;
+  }
+  if (z < 215) { // shuruaat mein slalom nahi — seedha barrier pattern, free lane saaf
+    others.forEach((l) => makeBarrier(l, z));
+    spawnCoins(free, z - 3, 6, 0.85, false);
+    return rand(32, 40);
   }
   // staggered slalom
   const order = lanes.sort(() => Math.random() - 0.5);
@@ -3106,7 +3136,7 @@ function resetRun() {
     score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
     magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0, boost: 0, finder: 0, slowPickup: 0, ice: 0, nextBonus: 800, nightChallenge: false, revived: false, ghostRec: [], ghostIdx: 0, ghostTimer: 0,
     shake: 0, slowmo: 0, nearMissChain: 0, hintStep: 0, runTime: 0, intro: 0,
-    bankedCoins: 0, bankedDistance: 0, nextMilestone: 1000, _bestBonusGiven: false, chase: 0, catchT: 0, inputQueue: [], coyote: 0, fastFall: false, fallSide: 1, stumbleT: 0, recoverT: 0, _fallImpact: false, _caughtBanner: false,
+    bankedCoins: 0, bankedDistance: 0, _frozen: null, nextMilestone: 1000, _bestBonusGiven: false, chase: 0, catchT: 0, inputQueue: [], coyote: 0, fastFall: false, fallSide: 1, stumbleT: 0, recoverT: 0, _fallImpact: false, _caughtBanner: false,
   });
   runner.group.rotation.set(0, 0, 0); runner.group.scale.setScalar(1); runner.group.visible = true;
   layTrack();
@@ -3126,7 +3156,8 @@ function startRun() {
   show('hud');
   // Tap-to-play: Sheru sprints immediately, officer chases then falls behind.
   G.state = 'playing'; G.chase = 2.6; G.intro = 0; G.turnT = 0.38;
-  officer.group.position.set(0.45, 0, G.z - 2.3); officer.group.rotation.set(0, Math.PI - 0.22, 0);
+  officer.group.position.set(0.45, 0, G.z - 2.3); officer.group.rotation.set(0, 0.35, 0); // QA: camera ki taraf munh karke ghumne se prone frame aata tha
+  if (officer.glbReady && officer.glbActions.Running) { officer.glbClip = null; setCrocClip('Running', 1.6); officer.glbActions.Running.reset(); }
   officer.group.visible = true; officer.blob.visible = true;
   save.stats.runs++; persist();
   Poki.gameplayStart(); showHint();
@@ -3162,6 +3193,9 @@ function toMenu() {
   show('menu'); refreshMenu(); AudioSys.click();
 }
 function endRun() {
+  // QA: crash ke pal par freeze kiye hue number hi final hain (HUD = panel).
+  if (G._frozen) { G.score = G._frozen.score; G.distance = G._frozen.distance; G.coins = G._frozen.coins; }
+  updateHUD();
   checkStoryEnd();
   if (MEGA.boss) { clearBossTele(MEGA.boss); scene.remove(MEGA.boss.group); MEGA.boss=null; updateBossHUD(); }
   if (MEGA.mode === 'race') { /* keep racers visible behind panel */ }
@@ -3210,6 +3244,7 @@ function revive() {
   hide('gameover');
   officer.group.visible = false; officer.blob.visible = false; // Sheru escapes!
   G.recoverT = 0.75; // rise smoothly from the lying pose (animateGLB)
+  G._frozen = null; // revive ke baad score phir badhega
   G.revived = true; G.state = 'playing'; G.invuln = 3; G.speed = Math.max(19, G.speed * 0.7);
   // clear danger right ahead so the revive is fair
   obstacles.forEach((o) => { if (o.z0 > G.z - 2 && o.z0 < G.z + 26 && o.type !== 'ramp') { scene.remove(o.group); o.z1 = -999; o.passed = true; } });
@@ -3234,6 +3269,8 @@ function crash() {
   AudioSys.crash();
   if (navigator.vibrate) navigator.vibrate(160);
   // Officer rushes in and catches Sheru, then the game-over panel appears.
+  G._frozen = { score: G.score, distance: G.distance, coins: G.coins }; // HUD/panel ek jaise
+  updateHUD();
   G.state = 'caught'; G.catchT = 0; G.fallSide = Math.random() < 0.5 ? -1 : 1; G._fallImpact = false; G._caughtBanner = false; Poki.gameplayStop();
   officer.group.visible = true; officer.blob.visible = true;
   officer.group.position.set(G.x + 0.4, 0, G.z - 4.2);
@@ -3536,8 +3573,9 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
       }
     }
     for (const o of obstacles) if (o.type === 'ice' && G.grounded && Math.abs(G.x - LANES[o.lane]) < 1.0 && G.z > o.z0 && G.z < o.z1) G.ice = 0.35;
-    // coins
+    // coins (crash ke baad usi step mein aur collect nahi — freeze pakka)
     for (const c of coinsArr) {
+      if (G.state !== 'playing') break;
       if (c.taken || c.mesh.position.z > G.z + 48 || c.mesh.position.z < G.z - 8) continue;
       c.mesh.rotation.y += dt * 5;
       const dx = G.x - c.mesh.position.x, dy = (G.y + 0.95) - c.mesh.position.y, dzz = G.z - c.mesh.position.z;
@@ -3554,6 +3592,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     }
     // power-ups
     for (const p of powers) {
+      if (G.state !== 'playing') break;
       p.group.visible = !p.taken && p.z < G.z + 120;
       if (p.taken || p.z > G.z + 55 || p.z < G.z - 8) continue;
       p.group.rotation.y += dt * 2.6;
@@ -3649,6 +3688,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     const op = officer.group.position;
     op.x = damp(op.x, G.x + 0.35, 4, dtRaw);
     op.z = G.z - back; op.y = 0;
+    officer.group.rotation.x = 0; officer.group.rotation.z = 0; // QA: kabhi leta hua nahi
     officer.group.rotation.y = damp(officer.group.rotation.y, 0, 8, dtRaw);
     G.officerPhase += dtRaw * (13 - k * 3);
     if (!officer.glbReady) poseRun(officer.parts, G.officerPhase, 1.05, 1.02);
@@ -3858,7 +3898,7 @@ function spawnAnimal(){
   const side = Math.random()<.5?-1:1;
   a.position.set(side*rand(4.6,8.5),0,G.z+rand(75,115));
   a.rotation.y = side<0? rand(.4,1.4):rand(-1.4,-.4);
-  a.userData.side=side; a.userData.cross = Math.random()<0.10;
+  a.userData.side=side; a.userData.cross = G.distance>200 && Math.random()<0.10; // QA: tutorial zone mein raasta paar nahi
   if(a.userData.cross){ a.position.x=side*7; banner('🦌 Janwar raasta paar kar raha hai!',1400); }
   scene.add(a); MEGA.animals.push(a);
 }
@@ -4302,8 +4342,8 @@ async function boot() {
     ['Warming up Sheru Bhai…', () => { buildRunner(); buildOfficer();
       backpack = world.buildBackpack(); backpack.position.set(0, 0.38, -0.36); backpack.visible = false; runner.parts.torso.add(backpack); }],
     ['Sheru Bhai aa raha hai…', async () => { await Promise.all([
-      Promise.race([loadSheruGLB(), new Promise((r) => setTimeout(r, 9000))]),
-      Promise.race([loadCrocGLB(), new Promise((r) => setTimeout(r, 9000))]),
+      Promise.race([loadSheruGLB(), new Promise((r) => setTimeout(r, 15000))]),
+      Promise.race([loadCrocGLB(), new Promise((r) => setTimeout(r, 15000))]),
     ]); }],
     ['Taiyari ho rahi hai…', () => { applyQuality(); prewarm(); }],
     ['Tuning lights…', () => { applyDistrictTheme(0); applyQuality(); onResize(); wireButtons(); resetRun(); }],

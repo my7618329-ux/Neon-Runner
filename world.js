@@ -180,7 +180,7 @@ export function createWorld(env) {
   const SCENERY = [
     // 0 snow mountains
     (g, k, side, v) => {
-      for (let z = -18; z < 20; z += 5.5) k.ball('#f2f7ff', side * rand(4.9, 6), 0, z, rand(1.6, 3), rand(0.6, 1.2), rand(3, 5));
+      for (let z = -18; z < 20; z += 5.5) k.ball('#e3eefb', side * rand(6.4, 7.6), -0.12, z, rand(1.4, 2.2), rand(0.45, 0.8), rand(2.6, 4)); // QA: lane se door, chapte — rukawat jaise na lagein
       for (let i = 0; i < 6; i++) pine(k, side * rand(7.5, 17), -18 + i * 7 + rand(-2, 2), rand(0.8, 1.35), true);
       for (let i = 0; i < 2; i++) {
         const x = side * rand(28, 42), z = -12 + i * 22 + v * 5, h = rand(18, 30), r = h * 0.62;
@@ -424,9 +424,11 @@ export function createWorld(env) {
     // overhead wires + signal (cave aur galiyon mein bhi train line)
     if (v === 0) {
       const gz = 10;
-      [-6.4, 6.4].forEach((x) => k.cyl('#5b6675', x, 3.7, gz, 0.15, 7.4, 8));
-      k.box('#5b6675', 0, 7.25, gz, 13.4, 0.32, 0.32);
-      env.LANES.forEach((lx) => { k.box('#232830', lx, 6.7, gz, 0.05, 0.9, 0.05); k.box('#232830', lx, 6.22, 0, 0.035, 0.035, 40); });
+      // QA: taar upar + patle + halke rang ke — camera ke upar kone mein kaale
+      // diagonal bankar na katein. Khambhe bhi raaste se door.
+      [-7.4, 7.4].forEach((x) => k.cyl('#5b6675', x, 4.4, gz, 0.15, 8.8, 8));
+      k.box('#5b6675', 0, 8.65, gz, 15.4, 0.28, 0.28);
+      env.LANES.forEach((lx) => { k.box('#46505e', lx, 8.05, gz, 0.04, 1.0, 0.04); k.box('#46505e', lx, 7.55, 0, 0.024, 0.024, 40); });
       k.box('#232830', 3.85, 3.1, gz - 2, 0.42, 1.05, 0.3);
       [['sigR', 0, 3.38, 0x331111, 0xff2233], ['sigG', 1, 2.86, 0x113311, 0x22ff66]].forEach(([key, i, y, c, e]) => {
         const m = shared(key, () => { const mm = stdMat({ color: c, emissive: e, emissiveIntensity: 1 }); env.signalMats[i] = mm; return mm; });
