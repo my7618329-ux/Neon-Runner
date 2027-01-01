@@ -7,6 +7,7 @@ import { createWorld, PLACES, SEGS_PER_PLACE, TRAIN_TOP } from './world.js';
 const SAVE_KEY = 'neon-metro-runner-v1';
 const defaultSave = () => ({
   best: 0, bank: 0, outfit: 'classic', owned: ['classic'],
+  sheruOwned: [], sheruEquipped: {},
   settings: { music: 0.55, sfx: 0.8, quality: 'auto', shake: true },
   missionsClaimed: [], achievements: [], lastDaily: '',
   stats: { coins: 0, distance: 0, jumps: 0, nearMiss: 0, powerups: 0, runs: 0, slides: 0 },
@@ -18,6 +19,8 @@ try {
   if (raw) save = Object.assign(defaultSave(), JSON.parse(raw));
   save.settings = Object.assign(defaultSave().settings, save.settings || {});
   save.stats = Object.assign(defaultSave().stats, save.stats || {});
+  if (!Array.isArray(save.sheruOwned)) save.sheruOwned = [];
+  if (!save.sheruEquipped || typeof save.sheruEquipped !== 'object') save.sheruEquipped = {};
 } catch (e) { /* storage unavailable — play session-only */ }
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 
@@ -789,6 +792,9 @@ async function loadSheruGLB() {
     [...runner.group.children].forEach((c) => { c.visible = false; });
     runner.group.add(model);
     runner.glbModel = model;
+    runner.bones = {};
+    model.traverse((o) => { if (o.name) runner.bones[o.name] = o; });
+    applySheruClothes(save.sheruEquipped);
     if (backpack) { backpack.position.set(0, 1.32, -0.38); runner.group.add(backpack); backpack.visible = false; }
     runner.glbReady = true;
     applyOutfit();
@@ -867,11 +873,280 @@ function animateCroc(dt) {
   else if (G.state === 'playing' && G.chase > 0) setCrocClip('Running', clamp(G.speed / 10.5, 0.9, 1.9));
   officer.glbMixer.update(dt);
 }
+
+/* ---------------- Sheru Bhai Fashion Store ----------------
+   Clothing meshes attach directly to Sheru's GLB skeleton bones
+   (Chest / UpperArm / LowerArm / UpperLeg / LowerLeg / Foot / Head /
+   Neck / Hips), so every item follows Idle/Running/Jumping/Sliding.
+   Limb bones: local +Y runs along the limb. Torso bones: identity. */
+const SHOP_CATS = [
+  ['shirts', '👕 Shirts'], ['pants', '👖 Pants'], ['shorts', '🩳 Shorts'],
+  ['shoes', '👟 Shoes'], ['glasses', '🕶️ Glasses'], ['accessories', '🎒 Accessories'],
+  ['special', '⭐ Special'], ['suits', '🤵 Suit Colors'],
+];
+// slot: top|bottom|shoes|glasses|hat|watch|chain|backpack|scarf|cape|mask
+const SHOP_ITEMS = [
+  // shirts (style: tee|full|half|hoodie|jersey|designer)
+  { id: 'top_none', cat: 'shirts', slot: 'top', name: 'Original White Suit', icon: '🤍', price: 0, style: 'none' },
+  { id: 'tee_red', cat: 'shirts', slot: 'top', name: 'Red T-Shirt', icon: '👕', price: 150, style: 'tee', color: 0xdc2626 },
+  { id: 'tee_blue', cat: 'shirts', slot: 'top', name: 'Blue T-Shirt', icon: '👕', price: 150, style: 'tee', color: 0x2563eb },
+  { id: 'tee_stripe', cat: 'shirts', slot: 'top', name: 'Striped Tee', icon: '🦓', price: 300, style: 'tee', color: 0xf8fafc, color2: 0x111827, pattern: 'stripes' },
+  { id: 'shirt_full_white', cat: 'shirts', slot: 'top', name: 'White Full Shirt', icon: '👔', price: 400, style: 'full', color: 0xf8fafc },
+  { id: 'shirt_full_check', cat: 'shirts', slot: 'top', name: 'Check Full Shirt', icon: '🏁', price: 550, style: 'full', color: 0xef4444, color2: 0x1e3a8a, pattern: 'checks' },
+  { id: 'shirt_half_green', cat: 'shirts', slot: 'top', name: 'Green Half Shirt', icon: '🌿', price: 350, style: 'half', color: 0x16a34a },
+  { id: 'shirt_half_floral', cat: 'shirts', slot: 'top', name: 'Floral Half Shirt', icon: '🌺', price: 600, style: 'half', color: 0xf59e0b, color2: 0xdb2777, pattern: 'dots' },
+  { id: 'hoodie_purple', cat: 'shirts', slot: 'top', name: 'Purple Hoodie', icon: '🧥', price: 700, style: 'hoodie', color: 0x7c3aed },
+  { id: 'hoodie_black', cat: 'shirts', slot: 'top', name: 'Black Hoodie', icon: '🖤', price: 700, style: 'hoodie', color: 0x1f2937 },
+  { id: 'jacket_denim', cat: 'shirts', slot: 'top', name: 'Denim Jacket', icon: '🧥', price: 800, style: 'full', color: 0x3b6ea5, pattern: 'denim' },
+  { id: 'jersey_india', cat: 'shirts', slot: 'top', name: 'Cricket Jersey', icon: '🏏', price: 650, style: 'jersey', color: 0x1d4ed8, color2: 0xf97316, pattern: 'jersey' },
+  { id: 'jersey_football', cat: 'shirts', slot: 'top', name: 'Football Jersey', icon: '⚽', price: 650, style: 'jersey', color: 0xdc2626, color2: 0xffffff, pattern: 'jersey' },
+  { id: 'designer_gold', cat: 'shirts', slot: 'top', name: 'Designer Gold Shirt', icon: '✨', price: 1200, style: 'designer', color: 0xf59e0b, color2: 0x78350f, pattern: 'dots' },
+  { id: 'designer_neon', cat: 'shirts', slot: 'top', name: 'Neon Designer Shirt', icon: '🌈', price: 1100, style: 'designer', color: 0x06b6d4, color2: 0xec4899, pattern: 'stripes' },
+  // pants
+  { id: 'bot_none', cat: 'pants', slot: 'bottom', name: 'Original Suit Pants', icon: '🤍', price: 0, style: 'none' },
+  { id: 'jeans_blue', cat: 'pants', slot: 'bottom', name: 'Blue Jeans', icon: '👖', price: 300, style: 'pants', color: 0x2b5ea7, pattern: 'denim' },
+  { id: 'jeans_black', cat: 'pants', slot: 'bottom', name: 'Black Jeans', icon: '🖤', price: 300, style: 'pants', color: 0x1f2937, pattern: 'denim' },
+  { id: 'cargo_khaki', cat: 'pants', slot: 'bottom', name: 'Cargo Pants', icon: '🪖', price: 500, style: 'cargo', color: 0x8a7a4a },
+  { id: 'cargo_camo', cat: 'pants', slot: 'bottom', name: 'Camo Cargo', icon: '🌲', price: 650, style: 'cargo', color: 0x4d7c0f, color2: 0x365314, pattern: 'camo' },
+  { id: 'sports_track', cat: 'pants', slot: 'bottom', name: 'Sports Trousers', icon: '🏃', price: 450, style: 'pants', color: 0x111827, color2: 0x22d3ee, pattern: 'sideStripe' },
+  { id: 'pants_red', cat: 'pants', slot: 'bottom', name: 'Red Pants', icon: '❤️', price: 350, style: 'pants', color: 0xb91c1c },
+  { id: 'pants_white', cat: 'pants', slot: 'bottom', name: 'White Pants', icon: '🤍', price: 350, style: 'pants', color: 0xf1f5f9 },
+  // shorts
+  { id: 'shorts_blue', cat: 'shorts', slot: 'bottom', name: 'Blue Shorts', icon: '🩳', price: 200, style: 'shorts', color: 0x2563eb, pattern: 'denim' },
+  { id: 'shorts_black', cat: 'shorts', slot: 'bottom', name: 'Black Shorts', icon: '🩳', price: 200, style: 'shorts', color: 0x111827 },
+  { id: 'shorts_beach', cat: 'shorts', slot: 'bottom', name: 'Beach Shorts', icon: '🏖️', price: 350, style: 'shorts', color: 0xf97316, color2: 0x0ea5e9, pattern: 'dots' },
+  { id: 'shorts_cargo', cat: 'shorts', slot: 'bottom', name: 'Cargo Shorts', icon: '🩳', price: 400, style: 'shortsCargo', color: 0x78716c },
+  // shoes
+  { id: 'shoes_none', cat: 'shoes', slot: 'shoes', name: 'Original White Shoes', icon: '🤍', price: 0, style: 'none' },
+  { id: 'sneakers_red', cat: 'shoes', slot: 'shoes', name: 'Red Sneakers', icon: '👟', price: 300, style: 'sneakers', color: 0xdc2626, color2: 0xffffff },
+  { id: 'sneakers_blue', cat: 'shoes', slot: 'shoes', name: 'Blue Sneakers', icon: '👟', price: 300, style: 'sneakers', color: 0x2563eb, color2: 0xffffff },
+  { id: 'sports_neon', cat: 'shoes', slot: 'shoes', name: 'Neon Sports Shoes', icon: '⚡', price: 600, style: 'sneakers', color: 0xa3e635, color2: 0x111827 },
+  { id: 'boots_brown', cat: 'shoes', slot: 'shoes', name: 'Brown Boots', icon: '🥾', price: 700, style: 'boots', color: 0x7c4a21, color2: 0x3f2a14 },
+  { id: 'boots_black', cat: 'shoes', slot: 'shoes', name: 'Black Boots', icon: '🥾', price: 700, style: 'boots', color: 0x1f2937, color2: 0x000000 },
+  { id: 'shoes_gold', cat: 'shoes', slot: 'shoes', name: 'Premium Gold Shoes', icon: '👑', price: 1500, style: 'sneakers', color: 0xf59e0b, color2: 0xfff7ed },
+  // glasses (overlay frames over original sunglasses)
+  { id: 'glasses_none', cat: 'glasses', slot: 'glasses', name: 'Original Sunglasses', icon: '🕶️', price: 0, style: 'none' },
+  { id: 'glasses_black', cat: 'glasses', slot: 'glasses', name: 'Black Sunglasses', icon: '🕶️', price: 250, style: 'glasses', color: 0x111827, color2: 0x0f172a },
+  { id: 'glasses_red', cat: 'glasses', slot: 'glasses', name: 'Red Glasses', icon: '❤️', price: 400, style: 'glasses', color: 0xdc2626, color2: 0x7f1d1d },
+  { id: 'glasses_blue', cat: 'glasses', slot: 'glasses', name: 'Blue Glasses', icon: '💙', price: 400, style: 'glasses', color: 0x2563eb, color2: 0x172554 },
+  { id: 'glasses_gold', cat: 'glasses', slot: 'glasses', name: 'Gold Glasses', icon: '👑', price: 1200, style: 'glasses', color: 0xd9a62e, color2: 0x451a03 },
+  // accessories
+  { id: 'cap_red', cat: 'accessories', slot: 'hat', name: 'Red Cap', icon: '🧢', price: 250, style: 'cap', color: 0xdc2626 },
+  { id: 'cap_blue', cat: 'accessories', slot: 'hat', name: 'Blue Cap', icon: '🧢', price: 250, style: 'cap', color: 0x2563eb },
+  { id: 'hat_cowboy', cat: 'accessories', slot: 'hat', name: 'Cowboy Hat', icon: '🤠', price: 600, style: 'cowboy', color: 0x92400e },
+  { id: 'hat_crown', cat: 'accessories', slot: 'hat', name: 'Royal Crown', icon: '👑', price: 2000, style: 'crown', color: 0xf59e0b },
+  { id: 'watch_sport', cat: 'accessories', slot: 'watch', name: 'Sports Watch', icon: '⌚', price: 500, style: 'watch', color: 0x111827, color2: 0x22d3ee },
+  { id: 'watch_gold', cat: 'accessories', slot: 'watch', name: 'Gold Watch', icon: '⌚', price: 1300, style: 'watch', color: 0xd9a62e, color2: 0x111827 },
+  { id: 'chain_gold', cat: 'accessories', slot: 'chain', name: 'Big Gold Chain', icon: '⛓️', price: 900, style: 'chain', color: 0xd9a62e },
+  { id: 'chain_silver', cat: 'accessories', slot: 'chain', name: 'Silver Chain', icon: '⛓️', price: 600, style: 'chain', color: 0xcbd5e1 },
+  { id: 'backpack_red', cat: 'accessories', slot: 'backpack', name: 'Red Backpack', icon: '🎒', price: 550, style: 'backpack', color: 0xdc2626, color2: 0x7f1d1d },
+  { id: 'backpack_blue', cat: 'accessories', slot: 'backpack', name: 'Blue Backpack', icon: '🎒', price: 550, style: 'backpack', color: 0x2563eb, color2: 0x172554 },
+  { id: 'scarf_red', cat: 'accessories', slot: 'scarf', name: 'Red Scarf', icon: '🧣', price: 350, style: 'scarf', color: 0xdc2626, color2: 0xfbbf24, pattern: 'checks' },
+  { id: 'scarf_green', cat: 'accessories', slot: 'scarf', name: 'Green Scarf', icon: '🧣', price: 350, style: 'scarf', color: 0x16a34a },
+  // special outfit components (cape / mask only via presets + own cards)
+  { id: 'cape_red', cat: 'special', slot: 'cape', name: 'Hero Cape', icon: '🦸', price: 800, style: 'cape', color: 0xdc2626 },
+  { id: 'mask_ninja', cat: 'special', slot: 'mask', name: 'Ninja Mask', icon: '🥷', price: 700, style: 'mask', color: 0x111827 },
+];
+const SPECIAL_OUTFITS = [
+  { id: 'sp_police', name: 'Police Uniform', icon: '👮', price: 1800, preset: { top: 'shirt_full_white', bottom: 'jeans_black', shoes: 'boots_black', hat: 'cap_blue', glasses: 'glasses_black' } },
+  { id: 'sp_hero', name: 'Superhero Costume', icon: '🦸', price: 2500, preset: { top: 'tee_blue', bottom: 'pants_red', shoes: 'boots_red2', cape: 'cape_red', glasses: 'glasses_none' } },
+  { id: 'sp_racing', name: 'Racing Outfit', icon: '🏎️', price: 2200, preset: { top: 'designer_neon', bottom: 'sports_track', shoes: 'sports_neon', hat: 'cap_red', glasses: 'glasses_black' } },
+  { id: 'sp_football', name: 'Football Outfit', icon: '⚽', price: 1600, preset: { top: 'jersey_football', bottom: 'shorts_black', shoes: 'sneakers_red' } },
+  { id: 'sp_business', name: 'Business Suit', icon: '💼', price: 2000, preset: { top: 'shirt_full_white', bottom: 'jeans_black', shoes: 'boots_black', watch: 'watch_gold' } },
+  { id: 'sp_street', name: 'Street Fashion', icon: '🔥', price: 1500, preset: { top: 'hoodie_purple', bottom: 'cargo_camo', shoes: 'sneakers_blue', hat: 'cap_red', backpack: 'backpack_red', chain: 'chain_silver' } },
+  { id: 'sp_royal', name: 'Royal Golden Outfit', icon: '👑', price: 5000, preset: { top: 'designer_gold', bottom: 'pants_white', shoes: 'shoes_gold', hat: 'hat_crown', glasses: 'glasses_gold', chain: 'chain_gold', watch: 'watch_gold' } },
+  { id: 'sp_ninja', name: 'Ninja Outfit', icon: '🥷', price: 2400, preset: { top: 'hoodie_black', bottom: 'jeans_black', shoes: 'boots_black', mask: 'mask_ninja' } },
+];
+// hero preset uses red boots alias
+SHOP_ITEMS.push({ id: 'boots_red2', cat: 'shoes', slot: 'shoes', name: 'Hero Boots', icon: '🥾', price: 700, style: 'boots', color: 0xb91c1c, color2: 0x450a0a });
+const shopItemById = (id) => SHOP_ITEMS.find((x) => x.id === id);
+const shopState = { open: false, cat: 'shirts', preview: null, selected: null, rotY: Math.PI + 0.18 };
+const clothMatCache = new Map();
+function clothTexture(item) {
+  if (!item.pattern) return null;
+  const key = 'tex' + item.id;
+  if (clothMatCache.has(key)) return clothMatCache.get(key);
+  const c1 = '#' + item.color.toString(16).padStart(6, '0');
+  const c2 = '#' + (item.color2 || 0xffffff).toString(16).padStart(6, '0');
+  const tex = makeTex(128, 128, (g, w, h) => {
+    g.fillStyle = c1; g.fillRect(0, 0, w, h); g.fillStyle = c2;
+    if (item.pattern === 'stripes') { for (let y = 0; y < h; y += 32) g.fillRect(0, y, w, 14); }
+    else if (item.pattern === 'checks') { for (let y = 0; y < h; y += 32) for (let x = 0; x < w; x += 32) if ((x + y) % 64 === 0) g.fillRect(x, y, 32, 32); }
+    else if (item.pattern === 'dots') { for (let y = 12; y < h; y += 28) for (let x = 12; x < w; x += 28) { g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); } }
+    else if (item.pattern === 'camo') { for (let i = 0; i < 42; i++) { g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 8 + Math.random() * 16, 5 + Math.random() * 9, Math.random() * 3, 0, 7); g.fill(); } }
+    else if (item.pattern === 'denim') { g.globalAlpha = 0.25; for (let x = 0; x < w; x += 4) g.fillRect(x, 0, 2, h); g.globalAlpha = 1; }
+    else if (item.pattern === 'jersey') { g.fillRect(0, 0, w, 26); g.fillRect(0, h - 22, w, 22); g.fillStyle = '#ffffff'; g.font = '900 64px Arial'; g.textAlign = 'center'; g.fillText('7', w / 2, h / 2 + 24); }
+    else if (item.pattern === 'sideStripe') { g.fillRect(0, 0, 14, h); g.fillRect(w - 14, 0, 14, h); }
+  }, 2, 2);
+  clothMatCache.set(key, tex);
+  return tex;
+}
+function clothMat(item, colorOverride) {
+  const color = colorOverride !== undefined ? colorOverride : item.color;
+  const key = 'mat' + item.id + '_' + color + '_' + (colorOverride === undefined ? item.pattern || '' : '');
+  if (!clothMatCache.has(key)) {
+    const tex = colorOverride === undefined ? clothTexture(item) : null;
+    clothMatCache.set(key, new THREE.MeshStandardMaterial({
+      color: tex ? 0xffffff : color, map: tex || undefined,
+      roughness: 0.72, metalness: (color === 0xd9a62e || color === 0xf59e0b) ? 0.75 : 0.02,
+    }));
+  }
+  return clothMatCache.get(key);
+}
+let clothMeshes = [];
+function clothAdd(parent, mesh) {
+  mesh.castShadow = true; mesh.frustumCulled = false;
+  parent.add(mesh); clothMeshes.push(mesh); return mesh;
+}
+function clothEllipsoid(parent, item, x, y, z, sx, sy, sz, colorOverride) {
+  const m = new THREE.Mesh(cachedGeo('clothBall', () => new THREE.SphereGeometry(1, 18, 13)), clothMat(item, colorOverride));
+  m.position.set(x, y, z); m.scale.set(sx, sy, sz);
+  return clothAdd(parent, m);
+}
+function clothBox(parent, item, x, y, z, w, h, d, colorOverride) {
+  const m = box(w, h, d, clothMat(item, colorOverride), x, y, z, true);
+  return clothAdd(parent, m);
+}
+// Cylinder along a limb bone (+Y = along limb), from y0, length len.
+function clothLimb(parent, item, radius, y0, len, colorOverride) {
+  const m = new THREE.Mesh(
+    cachedGeo('clothCyl' + radius + '_' + len, () => new THREE.CylinderGeometry(radius * 0.92, radius, len, 14)),
+    clothMat(item, colorOverride));
+  m.position.y = y0 + len / 2;
+  return clothAdd(parent, m);
+}
+function clearSheruClothes() {
+  clothMeshes.forEach((m) => { if (m.parent) m.parent.remove(m); });
+  clothMeshes = []; // geometries/materials are cached & reused
+}
+function applySheruClothes(equipped) {
+  clearSheruClothes();
+  if (!runner.glbReady || !runner.bones) return;
+  const B = runner.bones;
+  const get = (slot) => { const it = shopItemById((equipped || {})[slot]); return it && it.style !== 'none' ? it : null; };
+  const sides = ['Left', 'Right'];
+  // ---- top ----
+  const top = get('top');
+  if (top && B.Chest) {
+    clothEllipsoid(B.Chest, top, 0, 0.02, 0, 0.238, 0.325, 0.172);
+    clothEllipsoid(B.Chest, top, 0, 0.24, 0, 0.245, 0.13, 0.165); // shoulders
+    const sleeveLen = top.style === 'tee' || top.style === 'jersey' ? 0.15
+      : top.style === 'half' ? 0.20 : 0.26;
+    sides.forEach((sd) => {
+      if (B[sd + 'UpperArm']) clothLimb(B[sd + 'UpperArm'], top, 0.088, -0.02, sleeveLen);
+      if ((top.style === 'full' || top.style === 'hoodie' || top.style === 'designer') && B[sd + 'LowerArm'])
+        clothLimb(B[sd + 'LowerArm'], top, 0.072, -0.01, 0.20);
+    });
+    if (top.style === 'hoodie') {
+      clothEllipsoid(B.Chest, top, 0, 0.30, -0.15, 0.15, 0.13, 0.09);       // hood behind neck
+      clothBox(B.Chest, top, 0, -0.16, 0.155, 0.22, 0.13, 0.045);            // kangaroo pocket
+    }
+    if (top.style === 'full' || top.style === 'designer') {
+      for (let i = 0; i < 4; i++) clothEllipsoid(B.Chest, top, 0, 0.18 - i * 0.11, 0.172 - i * 0.008, 0.016, 0.016, 0.010, 0xf8fafc);
+      clothBox(B.Chest, top, -0.13, 0.10, 0.15, 0.09, 0.10, 0.03);           // chest pocket
+    }
+  }
+  // ---- bottom ----
+  const bot = get('bottom');
+  if (bot && B.Hips) {
+    clothEllipsoid(B.Hips, bot, 0, -0.03, 0.01, 0.205, 0.17, 0.155);
+    const shorts = bot.style === 'shorts' || bot.style === 'shortsCargo';
+    sides.forEach((sd, i) => {
+      const sgn = i === 0 ? 1 : -1;
+      if (B[sd + 'UpperLeg']) clothLimb(B[sd + 'UpperLeg'], bot, shorts ? 0.118 : 0.108, -0.03, shorts ? 0.24 : 0.38);
+      if (!shorts && B[sd + 'LowerLeg']) clothLimb(B[sd + 'LowerLeg'], bot, 0.088, -0.02, 0.36);
+      if ((bot.style === 'cargo' || bot.style === 'shortsCargo') && B[sd + 'UpperLeg'])
+        clothBox(B[sd + 'UpperLeg'], bot, sgn * 0.115, 0.17, 0.02, 0.045, 0.13, 0.12);
+    });
+    clothBox(B.Hips, bot, 0, 0.10, 0.145, 0.30, 0.045, 0.03, bot.color2 || 0x78350f); // belt
+  }
+  // ---- shoes ----
+  const shoes = get('shoes');
+  if (shoes) sides.forEach((sd) => {
+    if (B[sd + 'Foot']) {
+      clothEllipsoid(B[sd + 'Foot'], shoes, 0, 0.055, -0.005, 0.062, 0.145, 0.052);
+      clothBox(B[sd + 'Foot'], shoes, 0, 0.055, 0.038, 0.118, 0.285, 0.032, shoes.color2 || 0xffffff); // sole
+      clothBox(B[sd + 'Foot'], shoes, 0, -0.015, -0.045, 0.10, 0.07, 0.05, shoes.color2 || 0xffffff);  // heel tab / strap
+    }
+    if (shoes.style === 'boots' && B[sd + 'LowerLeg']) clothLimb(B[sd + 'LowerLeg'], shoes, 0.092, 0.16, 0.20);
+  });
+  // ---- glasses overlay ----
+  const gl = get('glasses');
+  if (gl && B.Head) {
+    [-1, 1].forEach((sgn) => {
+      const ring = new THREE.Mesh(cachedGeo('clothRing', () => new THREE.TorusGeometry(0.058, 0.013, 8, 20)), clothMat(gl));
+      ring.position.set(sgn * 0.078, 0.205, 0.165); clothAdd(B.Head, ring);
+      const lens = new THREE.Mesh(cachedGeo('clothLens', () => new THREE.CircleGeometry(0.052, 18)),
+        new THREE.MeshStandardMaterial({ color: gl.color2 || 0x111827, transparent: true, opacity: 0.72, roughness: 0.15, metalness: 0.4, side: THREE.DoubleSide }));
+      lens.position.set(sgn * 0.078, 0.205, 0.163); clothAdd(B.Head, lens);
+      clothBox(B.Head, gl, sgn * 0.155, 0.225, 0.05, 0.018, 0.018, 0.24);
+    });
+    clothBox(B.Head, gl, 0, 0.225, 0.168, 0.05, 0.016, 0.016);
+  }
+  // ---- hat ----
+  const hat = get('hat');
+  if (hat && B.Head) {
+    if (hat.style === 'cap') {
+      clothEllipsoid(B.Head, hat, 0, 0.315, -0.02, 0.185, 0.115, 0.185);
+      const brim = clothBox(B.Head, hat, 0, 0.265, 0.20, 0.24, 0.025, 0.16); brim.rotation.x = 0.12;
+    } else if (hat.style === 'cowboy') {
+      const brim = new THREE.Mesh(cachedGeo('clothBrim', () => new THREE.CylinderGeometry(0.27, 0.27, 0.022, 20)), clothMat(hat));
+      brim.position.set(0, 0.30, -0.01); brim.scale.z = 0.85; clothAdd(B.Head, brim);
+      clothEllipsoid(B.Head, hat, 0, 0.37, -0.01, 0.155, 0.11, 0.155);
+    } else if (hat.style === 'crown') {
+      const band = new THREE.Mesh(cachedGeo('clothCrown', () => new THREE.CylinderGeometry(0.165, 0.175, 0.11, 18, 1, true)), clothMat(hat));
+      band.position.set(0, 0.36, -0.01); clothAdd(B.Head, band);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const spike = new THREE.Mesh(cachedGeo('clothSpike', () => new THREE.ConeGeometry(0.035, 0.11, 8)), clothMat(hat));
+        spike.position.set(Math.cos(a) * 0.16, 0.46, -0.01 + Math.sin(a) * 0.16); clothAdd(B.Head, spike);
+      }
+    }
+  }
+  // ---- watch / chain / backpack / scarf / cape / mask ----
+  const watch = get('watch');
+  if (watch && B.LeftLowerArm) {
+    const band = new THREE.Mesh(cachedGeo('clothWatch', () => new THREE.TorusGeometry(0.072, 0.020, 8, 18)), clothMat(watch));
+    band.rotation.x = Math.PI / 2; band.position.y = 0.185; clothAdd(B.LeftLowerArm, band);
+    clothEllipsoid(B.LeftLowerArm, watch, 0, 0.185, -0.075, 0.038, 0.038, 0.018, watch.color2 || 0x111827);
+  }
+  const chain = get('chain');
+  if (chain && B.Neck) {
+    const ring = new THREE.Mesh(cachedGeo('clothChain', () => new THREE.TorusGeometry(0.125, 0.020, 8, 24)), clothMat(chain));
+    ring.rotation.x = 1.25; ring.position.set(0, 0.01, 0.035); ring.scale.y = 1.25; clothAdd(B.Neck, ring);
+    clothEllipsoid(B.Neck, chain, 0, -0.16, 0.145, 0.045, 0.055, 0.020);
+  }
+  const bp = get('backpack');
+  if (bp && B.Chest) {
+    clothEllipsoid(B.Chest, bp, 0, 0.06, -0.225, 0.175, 0.24, 0.095);
+    clothBox(B.Chest, bp, 0, -0.06, -0.315, 0.20, 0.18, 0.045, bp.color2 || bp.color);
+    [-1, 1].forEach((sgn) => clothBox(B.Chest, bp, sgn * 0.15, 0.16, 0.10, 0.055, 0.34, 0.20, bp.color2 || bp.color));
+  }
+  const scarf = get('scarf');
+  if (scarf && B.Neck) {
+    const ring = new THREE.Mesh(cachedGeo('clothScarf', () => new THREE.TorusGeometry(0.135, 0.048, 10, 22)), clothMat(scarf));
+    ring.rotation.x = Math.PI / 2 - 0.18; ring.position.set(0, 0.015, 0.01); clothAdd(B.Neck, ring);
+    if (B.Chest) clothBox(B.Chest, scarf, 0.06, 0.02, 0.175, 0.115, 0.34, 0.032);
+  }
+  const cape = get('cape');
+  if (cape && B.Chest) {
+    const c = clothBox(B.Chest, cape, 0, -0.18, -0.215, 0.44, 0.85, 0.028);
+    c.rotation.x = 0.10;
+    clothEllipsoid(B.Chest, cape, 0, 0.16, 0.165, 0.055, 0.055, 0.025, 0xfbbf24); // emblem
+  }
+  const mask = get('mask');
+  if (mask && B.Head) {
+    clothEllipsoid(B.Head, mask, 0, 0.085, 0.045, 0.175, 0.145, 0.175);
+    clothBox(B.Head, mask, 0, 0.335, -0.01, 0.34, 0.07, 0.30); // head wrap
+  }
+}
+
 function animateGLB(dt, t, sliding) {
   if (G.state === 'menu') {
-    runner.group.position.set(-0.85, 0, G.z + 0.6);
-    runner.group.rotation.set(0, Math.PI + 0.18, 0);
-    runner.blob.position.set(-0.85, 0.03, G.z + 0.6);
+    const shopX = shopState.open ? -0.30 : -0.85;
+    runner.group.position.set(shopX, 0, G.z + 0.6);
+    runner.group.rotation.set(0, shopState.open ? shopState.rotY : Math.PI + 0.18, 0);
+    runner.blob.position.set(shopX, 0.03, G.z + 0.6);
     setGLBClip('Idle', 1);
     officer.group.visible = true; officer.blob.visible = true;
     officer.group.position.set(0.95, 0, G.z + 0.35);
@@ -1556,12 +1831,14 @@ function refreshMenu() {
     (save.achievements.length ? ' — ' + ACHIEVEMENTS.filter((a) => save.achievements.includes(a.id)).map((a) => a.name).join(' · ') : '');
 }
 function openPanel(title, html, from) {
+  if (!shopState.open) $('panel-wrap').classList.remove('shop-mode');
   panelReturn = from || 'menu';
   $('panel-title').textContent = title;
   $('panel-body').innerHTML = html;
   hide('menu'); hide('pause'); show('panel-wrap');
 }
 function closePanel() {
+  closeShop(true);
   hide('panel-wrap');
   if (panelReturn === 'pause' && G.state === 'paused') show('pause');
   else if (G.state === 'menu') { show('menu'); refreshMenu(); }
@@ -1582,16 +1859,139 @@ function missionsHTML() {
   }).join('');
   return html;
 }
+function shopOwned(id) {
+  const it = shopItemById(id);
+  return !it || it.price === 0 || save.sheruOwned.includes(id);
+}
+function shopEquippedId(slot) { return save.sheruEquipped[slot] || null; }
 function shopHTML() {
-  return `<p class="muted" style="margin-bottom:8px">Your coins: 🪙 <b>${save.bank}</b>. Outfits change your runner's look instantly.</p>` +
-    OUTFITS.map((o) => {
-      const owned = save.owned.includes(o.id);
-      const active = save.outfit === o.id;
-      const hex = '#' + o.jacket.toString(16).padStart(6, '0');
-      return `<div class="row-item"><div class="swatch" style="background:linear-gradient(135deg,${hex},#${o.cap.toString(16).padStart(6, '0')})"></div>
-        <div class="grow"><div class="name">${o.name}</div><div class="sub">${owned ? (active ? 'Equipped' : 'Owned') : '🪙 ' + o.price}</div></div>
-        <button class="small-btn ${active ? 'blue' : ''}" data-outfit="${o.id}" ${active ? 'disabled' : ''}>${active ? 'Equipped ✓' : owned ? 'Equip' : 'Buy'}</button></div>`;
-    }).join('');
+  const cat = shopState.cat;
+  const preview = shopState.preview || save.sheruEquipped;
+  const sel = shopState.selected;
+  let html = `<div class="shop-top">
+      <div class="shop-coins">🪙 <b>${save.bank.toLocaleString()}</b></div>
+      <div class="shop-views">
+        <button class="view-btn" data-view="front">Front</button>
+        <button class="view-btn" data-view="side">Side</button>
+        <button class="view-btn" data-view="back">Back</button>
+      </div>
+    </div>
+    <p class="muted shop-hint">👆 Upar Sheru Bhai ko drag karke ghumao (360°) · Item tap karo = preview, phir Buy / Equip</p>
+    <div class="shop-tabs">` +
+    SHOP_CATS.map(([id, label]) =>
+      `<button class="shop-tab ${cat === id ? 'active' : ''}" data-cat="${id}">${label}</button>`).join('') +
+    `</div>`;
+  if (cat === 'suits') {
+    html += `<p class="muted" style="margin:8px 2px">Sheru ke suit ka rang badlo (classic = original white suit).</p><div class="shop-grid">` +
+      OUTFITS.map((o) => {
+        const owned = save.owned.includes(o.id);
+        const active = save.outfit === o.id;
+        const hex = '#' + o.jacket.toString(16).padStart(6, '0');
+        return `<div class="shop-card ${active ? 'equipped' : ''}" data-outfit-card="${o.id}">
+          <div class="shop-icon" style="background:linear-gradient(135deg,${hex},#${o.cap.toString(16).padStart(6, '0')})">🤵</div>
+          <div class="shop-name">${o.name}</div>
+          <div class="shop-price">${active ? 'Equipped ✓' : owned ? 'Owned' : '🪙 ' + o.price}</div>
+          <button class="small-btn ${active ? 'blue' : ''}" data-outfit="${o.id}" ${active ? 'disabled' : ''}>${active ? 'Equipped ✓' : owned ? 'Equip' : 'Buy'}</button></div>`;
+      }).join('') + `</div>`;
+    return html;
+  }
+  if (cat === 'special') {
+    html += `<div class="shop-grid">` + SPECIAL_OUTFITS.map((sp) => {
+      const owned = save.sheruOwned.includes(sp.id);
+      const equipped = Object.entries(sp.preset).every(([slot, id]) => save.sheruEquipped[slot] === id);
+      const isSel = sel && sel.kind === 'special' && sel.id === sp.id;
+      return `<div class="shop-card ${equipped ? 'equipped' : ''} ${isSel ? 'selected' : ''}" data-special="${sp.id}">
+        <div class="shop-icon">${sp.icon}</div>
+        <div class="shop-name">${sp.name}</div>
+        <div class="shop-price">${equipped ? 'Equipped ✓' : owned ? 'Owned' : '🪙 ' + sp.price.toLocaleString()}</div>
+        <button class="small-btn ${equipped ? 'blue' : ''}" data-special-buy="${sp.id}" ${equipped ? 'disabled' : ''}>${equipped ? 'Equipped ✓' : owned ? 'Equip' : 'Buy'}</button></div>`;
+    }).join('') + `</div>`;
+  } else {
+    html += `<div class="shop-grid">` + SHOP_ITEMS.filter((it) => it.cat === cat).map((it) => {
+      const owned = shopOwned(it.id);
+      const equipped = shopEquippedId(it.slot) === it.id || (it.style === 'none' && !shopEquippedId(it.slot));
+      const previewing = preview[it.slot] === it.id;
+      const hex = it.color ? '#' + it.color.toString(16).padStart(6, '0') : '#334155';
+      return `<div class="shop-card ${equipped ? 'equipped' : ''} ${previewing && !equipped ? 'selected' : ''}" data-item="${it.id}">
+        <div class="shop-icon" style="background:linear-gradient(135deg,${hex},rgba(255,255,255,.25))">${it.icon}</div>
+        <div class="shop-name">${it.name}</div>
+        <div class="shop-price">${equipped ? 'Equipped ✓' : owned ? (it.price === 0 ? 'Free' : 'Owned') : '🪙 ' + it.price.toLocaleString()}</div>
+        <button class="small-btn ${equipped ? 'blue' : ''}" data-item-buy="${it.id}" ${equipped ? 'disabled' : ''}>${equipped ? 'Equipped ✓' : owned ? 'Equip' : 'Buy'}</button></div>`;
+    }).join('') + `</div>`;
+  }
+  if (sel) {
+    const name = sel.kind === 'special'
+      ? (SPECIAL_OUTFITS.find((x) => x.id === sel.id) || {}).name
+      : (shopItemById(sel.id) || {}).name;
+    const price = sel.kind === 'special'
+      ? (SPECIAL_OUTFITS.find((x) => x.id === sel.id) || {}).price
+      : (shopItemById(sel.id) || {}).price;
+    const owned = sel.kind === 'special' ? save.sheruOwned.includes(sel.id) : shopOwned(sel.id);
+    html += `<div class="shop-preview-bar"><span>👀 Preview: <b>${name || ''}</b>${owned ? '' : ' · 🪙 ' + (price || 0).toLocaleString()}</span>
+      <button class="small-btn" id="shop-preview-action">${owned ? 'Equip' : 'Buy & Equip'}</button></div>`;
+  }
+  return html;
+}
+function refreshShop() {
+  $('panel-title').textContent = '🦁 Sheru Fashion Store';
+  $('panel-body').innerHTML = shopHTML();
+  wirePanel();
+}
+function openShop() {
+  shopState.open = true;
+  shopState.preview = { ...save.sheruEquipped };
+  shopState.selected = null;
+  shopState.rotY = Math.PI + 0.18;
+  $('panel-wrap').classList.add('shop-mode');
+  openPanel('🦁 Sheru Fashion Store', shopHTML(), 'menu');
+  wirePanel();
+}
+function closeShop(revert) {
+  if (!shopState.open) return;
+  shopState.open = false;
+  shopState.preview = null;
+  shopState.selected = null;
+  $('panel-wrap').classList.remove('shop-mode');
+  if (revert) applySheruClothes(save.sheruEquipped);
+}
+function shopPreviewItem(it) {
+  if (!shopState.preview) shopState.preview = { ...save.sheruEquipped };
+  if (it.style === 'none') delete shopState.preview[it.slot];
+  else shopState.preview[it.slot] = it.id;
+  shopState.selected = { kind: 'item', id: it.id };
+  applySheruClothes(shopState.preview);
+  AudioSys.click();
+  refreshShop();
+}
+function shopBuyItem(it) {
+  if (!shopOwned(it.id)) {
+    if (save.bank < it.price) { toast('🪙 Coins kam hain! Chahiye 🪙' + it.price.toLocaleString() + ' — aur coins collect karo'); AudioSys.click(); return; }
+    save.bank -= it.price; save.sheruOwned.push(it.id);
+    toast('🎉 Kharida: ' + it.name);
+  }
+  if (it.style === 'none') delete save.sheruEquipped[it.slot];
+  else save.sheruEquipped[it.slot] = it.id;
+  shopState.preview = { ...save.sheruEquipped };
+  persist(); applySheruClothes(save.sheruEquipped); AudioSys.power();
+  refreshShop();
+}
+function shopPreviewSpecial(sp) {
+  shopState.preview = { ...save.sheruEquipped, ...sp.preset };
+  shopState.selected = { kind: 'special', id: sp.id };
+  applySheruClothes(shopState.preview);
+  AudioSys.click();
+  refreshShop();
+}
+function shopBuySpecial(sp) {
+  if (!save.sheruOwned.includes(sp.id)) {
+    if (save.bank < sp.price) { toast('🪙 Coins kam hain! Chahiye 🪙' + sp.price.toLocaleString() + ' — aur coins collect karo'); AudioSys.click(); return; }
+    save.bank -= sp.price; save.sheruOwned.push(sp.id);
+    toast('🎉 Kharida: ' + sp.name);
+  }
+  Object.assign(save.sheruEquipped, sp.preset);
+  shopState.preview = { ...save.sheruEquipped };
+  persist(); applySheruClothes(save.sheruEquipped); AudioSys.power();
+  refreshShop();
 }
 function settingsHTML() {
   const s = save.settings;
@@ -1637,12 +2037,50 @@ function wirePanel() {
     const o = OUTFITS.find((x) => x.id === b.dataset.outfit);
     if (!o) return;
     if (!save.owned.includes(o.id)) {
-      if (save.bank < o.price) { toast('Not enough coins — need 🪙' + o.price); return; }
+      if (save.bank < o.price) { toast('🪙 Coins kam hain! Chahiye 🪙' + o.price); return; }
       save.bank -= o.price; save.owned.push(o.id); toast('👕 Unlocked ' + o.name);
     }
     save.outfit = o.id; persist(); applyOutfit(); AudioSys.power();
-    openPanel('👕 Shop', shopHTML(), panelReturn); wirePanel();
+    if (shopState.open) refreshShop();
+    else { openPanel('👕 Shop', shopHTML(), panelReturn); wirePanel(); }
   });
+  // --- Sheru Fashion Store wiring ---
+  $('panel-body').querySelectorAll('[data-cat]').forEach((b) => b.onclick = () => {
+    shopState.cat = b.dataset.cat; AudioSys.click(); refreshShop();
+  });
+  $('panel-body').querySelectorAll('[data-view]').forEach((b) => b.onclick = () => {
+    shopState.rotY = b.dataset.view === 'front' ? Math.PI : b.dataset.view === 'back' ? 0 : Math.PI / 2;
+    AudioSys.click();
+  });
+  $('panel-body').querySelectorAll('[data-item]').forEach((card) => card.onclick = (e) => {
+    if (e.target.closest('[data-item-buy]')) return;
+    const it = shopItemById(card.dataset.item);
+    if (it) shopPreviewItem(it);
+  });
+  $('panel-body').querySelectorAll('[data-item-buy]').forEach((b) => b.onclick = () => {
+    const it = shopItemById(b.dataset.itemBuy);
+    if (it) shopBuyItem(it);
+  });
+  $('panel-body').querySelectorAll('[data-special]').forEach((card) => card.onclick = (e) => {
+    if (e.target.closest('[data-special-buy]')) return;
+    const sp = SPECIAL_OUTFITS.find((x) => x.id === card.dataset.special);
+    if (sp) shopPreviewSpecial(sp);
+  });
+  $('panel-body').querySelectorAll('[data-special-buy]').forEach((b) => b.onclick = () => {
+    const sp = SPECIAL_OUTFITS.find((x) => x.id === b.dataset.specialBuy);
+    if (sp) shopBuySpecial(sp);
+  });
+  const prevAction = $('shop-preview-action');
+  if (prevAction && shopState.selected) prevAction.onclick = () => {
+    const sel = shopState.selected;
+    if (sel.kind === 'special') {
+      const sp = SPECIAL_OUTFITS.find((x) => x.id === sel.id);
+      if (sp) shopBuySpecial(sp);
+    } else {
+      const it = shopItemById(sel.id);
+      if (it) shopBuyItem(it);
+    }
+  };
   const mus = $('set-music'), sfx = $('set-sfx'), qual = $('set-quality'), shake = $('set-shake');
   if (mus) mus.oninput = () => { save.settings.music = mus.value / 100; persist(); AudioSys.init(); AudioSys.applyVolumes(); };
   if (sfx) sfx.oninput = () => { save.settings.sfx = sfx.value / 100; persist(); AudioSys.init(); AudioSys.applyVolumes(); AudioSys.click(); };
@@ -2195,7 +2633,20 @@ function updateCamera(dt, t) {
 function wireButtons() {
   const click = (id, fn) => $(id).addEventListener('click', () => { AudioSys.init(); fn(); });
   click('btn-missions', () => { openPanel('🎯 Missions', missionsHTML(), 'menu'); wirePanel(); AudioSys.click(); });
-  click('btn-shop', () => { openPanel('👕 Shop', shopHTML(), 'menu'); wirePanel(); AudioSys.click(); });
+  click('btn-shop', () => { openShop(); AudioSys.click(); });
+  // Drag on the transparent preview area (outside the sheet) rotates Sheru 360°.
+  let shopDragX = null;
+  const wrap = $('panel-wrap');
+  wrap.addEventListener('pointerdown', (e) => {
+    if (shopState.open && (e.target === wrap || e.target.classList.contains('shop-hint'))) shopDragX = e.clientX;
+  });
+  wrap.addEventListener('pointermove', (e) => {
+    if (shopDragX === null || !shopState.open) return;
+    shopState.rotY += (e.clientX - shopDragX) * 0.012;
+    shopDragX = e.clientX;
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) =>
+    wrap.addEventListener(ev, () => { shopDragX = null; }));
   click('btn-howto', () => { openPanel('❓ How to Play', howtoHTML(), 'menu'); AudioSys.click(); });
   click('btn-settings', () => { openPanel('⚙️ Settings', settingsHTML(), 'menu'); wirePanel(); AudioSys.click(); });
   click('panel-close', () => { closePanel(); AudioSys.click(); });
