@@ -100,6 +100,12 @@ const AudioSys = {
   lane() { this.noise(0.12, 0.07, 2400); },
   power() { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => this.tone(f, 0.16, 'triangle', 0.16), i * 70)); },
   crash() { this.noise(0.5, 0.5, 500); this.tone(120, 0.5, 'sawtooth', 0.3, 40); },
+  thunder() { // bijli ki garaj: gehri goonj + der tak rumbling
+    if (!this.ctx) return;
+    this.noise(1.5, 0.5, 240); this.tone(58, 1.4, 'sine', 0.32, 34);
+    setTimeout(() => this.noise(2.4, 0.34, 130), 260);
+    setTimeout(() => this.noise(1.8, 0.2, 90), 950);
+  },
   horn() { this.tone(370, 0.55, 'sawtooth', 0.10); this.tone(466, 0.55, 'sawtooth', 0.08); },
   breakCrate() { this.noise(0.2, 0.3, 900); },
   fanfare() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => setTimeout(() => this.tone(f, 0.22, 'triangle', 0.18), i * 110)); },
@@ -1511,18 +1517,106 @@ for (let i = 0; i < R_COUNT; i++) rPos.set([rand(-22, 22), rand(0, 26), rand(-15
 rGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
 const rain = new THREE.Points(rGeo, new THREE.PointsMaterial({ color: 0xaed6f5, size: 0.09, transparent: true, opacity: 0.65, depthWrite: false }));
 rain.frustumCulled = false; rain.visible = false; scene.add(rain);
-let rainAmount = 0;
+let rainAmount = 0, snowAmount = 0;
+// Weather particle quality: Low par bilkul band, warna auto-scaler ke saath scale.
+function wxQ() { return save.settings.quality === 'low' ? 0 : qualityFactor() * dynQ; }
 function updateRain(dt, centerZ) {
-  rain.visible = rainAmount > 0.03;
+  const q = wxQ();
+  rain.visible = rainAmount > 0.03 && q > 0;
   if (!rain.visible) return;
-  rain.material.opacity = 0.65 * rainAmount;
-  const n = Math.floor(R_COUNT * rainAmount * qualityFactor() * dynQ);
+  rain.material.opacity = 0.65 * Math.min(1, rainAmount);
+  const n = Math.floor(R_COUNT * Math.min(1, rainAmount) * q);
   rGeo.setDrawRange(0, n);
+  const slant = 3.5 + WX.cur.wind * 7; // toofaan mein baarish tedhi girti hai
   for (let i = 0; i < n; i++) {
-    rPos[i * 3 + 1] -= (PLACES[currentPlace] && PLACES[currentPlace].snow ? 5 : 26) * dt; rPos[i * 3] += 3.5 * dt;
+    rPos[i * 3 + 1] -= 27 * dt; rPos[i * 3] += slant * dt;
     if (rPos[i * 3 + 1] < 0) { rPos[i * 3 + 1] = 26; rPos[i * 3] = rand(-22, 22); rPos[i * 3 + 2] = centerZ + rand(-15, 70); }
+    else if (rPos[i * 3] > 24) rPos[i * 3] = -24;
   }
   rGeo.attributes.position.needsUpdate = true;
+}
+/* barf: dheere girti, hawa mein lehrati */
+const S_COUNT = 700;
+const sGeo = new THREE.BufferGeometry();
+const sPos = new Float32Array(S_COUNT * 3), sPhase = new Float32Array(S_COUNT);
+for (let i = 0; i < S_COUNT; i++) { sPos.set([rand(-24, 24), rand(0, 26), rand(-15, 70)], i * 3); sPhase[i] = rand(0, 6.28); }
+sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+const snowPts = new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.21, transparent: true, opacity: 0.9, depthWrite: false }));
+snowPts.frustumCulled = false; snowPts.visible = false; scene.add(snowPts);
+function updateSnow(dt, centerZ, t) {
+  const q = wxQ();
+  snowPts.visible = snowAmount > 0.03 && q > 0;
+  if (!snowPts.visible) return;
+  snowPts.material.opacity = 0.92 * Math.min(1, snowAmount);
+  const n = Math.floor(S_COUNT * Math.min(1, snowAmount) * q);
+  sGeo.setDrawRange(0, n);
+  for (let i = 0; i < n; i++) {
+    sPos[i * 3 + 1] -= 4.4 * dt;
+    sPos[i * 3] += (Math.sin(t * 1.6 + sPhase[i]) * 1.1 + WX.cur.wind * 2.2) * dt;
+    if (sPos[i * 3 + 1] < 0) { sPos[i * 3 + 1] = 26; sPos[i * 3] = rand(-24, 24); sPos[i * 3 + 2] = centerZ + rand(-15, 70); }
+    else if (sPos[i * 3] > 26) sPos[i * 3] = -26;
+  }
+  sGeo.attributes.position.needsUpdate = true;
+}
+/* patte / phool-pankhudi / dhool: jagah ke hisaab se rang badalta hai */
+const L_COUNT = 260;
+const lGeo = new THREE.BufferGeometry();
+const lPos = new Float32Array(L_COUNT * 3), lPhase = new Float32Array(L_COUNT);
+for (let i = 0; i < L_COUNT; i++) { lPos.set([rand(-17, 17), rand(0, 13), rand(-12, 65)], i * 3); lPhase[i] = rand(0, 6.28); }
+lGeo.setAttribute('position', new THREE.BufferAttribute(lPos, 3));
+const leafPts = new THREE.Points(lGeo, new THREE.PointsMaterial({ color: 0x7bc950, size: 0.17, transparent: true, opacity: 0.85, depthWrite: false }));
+leafPts.frustumCulled = false; leafPts.visible = false; scene.add(leafPts);
+function updateLeaves(dt, centerZ, t) {
+  const amt = WX.cur.leaf, q = wxQ();
+  leafPts.visible = amt > 0.04 && q > 0;
+  if (!leafPts.visible) return;
+  leafPts.material.opacity = 0.85 * Math.min(1, amt);
+  const n = Math.floor(L_COUNT * Math.min(1, amt) * q);
+  lGeo.setDrawRange(0, n);
+  const wind = 1.6 + WX.cur.wind * 5;
+  for (let i = 0; i < n; i++) {
+    lPos[i * 3 + 1] -= (0.75 + Math.sin(t * 2.2 + lPhase[i]) * 0.45) * dt;
+    lPos[i * 3] += (wind + Math.sin(t * 1.8 + lPhase[i] * 2) * 1.3) * dt;
+    lPos[i * 3 + 2] += Math.cos(t * 1.4 + lPhase[i]) * 0.8 * dt;
+    if (lPos[i * 3 + 1] < 0.05 || lPos[i * 3] > 19) { lPos[i * 3 + 1] = rand(6, 13); lPos[i * 3] = rand(-17, -8); lPos[i * 3 + 2] = centerZ + rand(-10, 65); }
+  }
+  lGeo.attributes.position.needsUpdate = true;
+}
+/* baarish ke chheente (pairon ke neeche + aas-paas ki zameen par) */
+const SP_COUNT = 170;
+const spGeo = new THREE.BufferGeometry();
+const spPos = new Float32Array(SP_COUNT * 3), spVel = new Float32Array(SP_COUNT * 3), spLife = new Float32Array(SP_COUNT);
+for (let i = 0; i < SP_COUNT; i++) spPos[i * 3 + 1] = -50;
+spGeo.setAttribute('position', new THREE.BufferAttribute(spPos, 3));
+const splashPts = new THREE.Points(spGeo, new THREE.PointsMaterial({ color: 0xcfe8ff, size: 0.085, transparent: true, opacity: 0.85, depthWrite: false }));
+splashPts.frustumCulled = false; splashPts.visible = false; scene.add(splashPts);
+let spCursor = 0, spAlive = 0, spAcc = 0;
+function splashBurst(x, y, z, n) {
+  if (wxQ() <= 0) return;
+  for (let i = 0; i < n; i++) {
+    const k = spCursor; spCursor = (spCursor + 1) % SP_COUNT;
+    spPos.set([x + rand(-0.16, 0.16), y, z + rand(-0.16, 0.16)], k * 3);
+    spVel.set([rand(-1.1, 1.1), rand(1.1, 2.5), rand(-1.1, 1.1)], k * 3);
+    if (spLife[k] <= 0) spAlive++;
+    spLife[k] = rand(0.22, 0.4);
+  }
+}
+function updateSplashes(dt) {
+  // aas-paas ki zameen par bhi chheente, taaki poori sadak geeli lage
+  if (rainAmount > 0.25 && G.state === 'playing') {
+    spAcc += dt * 46 * Math.min(1, rainAmount) * wxQ();
+    while (spAcc >= 1) { spAcc -= 1; splashBurst(G.x + rand(-4.5, 4.5), 0.05, G.z + rand(-3, 16), 2); }
+  }
+  splashPts.visible = spAlive > 0;
+  if (!spAlive) return;
+  for (let k = 0; k < SP_COUNT; k++) {
+    if (spLife[k] <= 0) continue;
+    spLife[k] -= dt;
+    if (spLife[k] <= 0) { spAlive--; spPos[k * 3 + 1] = -50; continue; }
+    spVel[k * 3 + 1] -= 9.5 * dt;
+    spPos[k * 3] += spVel[k * 3] * dt; spPos[k * 3 + 1] += spVel[k * 3 + 1] * dt; spPos[k * 3 + 2] += spVel[k * 3 + 2] * dt;
+  }
+  spGeo.attributes.position.needsUpdate = true;
 }
 
 /* ---------------- districts / day-night / weather ---------------- */
@@ -1533,7 +1627,7 @@ const DISTRICTS = [
   { name: 'Dusk District', goal: 850, sky: 0x2a2358, horizon: 0xff7e5f, fog: 0x8a5f7d, sun: 0xffb37a, sunI: 1.5, hemi: 0.6, lamp: 0.9, rain: 0, fogNear: 40, fogFar: 150 },
   { name: 'Neon Night', goal: 1000, sky: 0x050818, horizon: 0x1d2a5e, fog: 0x141c3d, sun: 0x9db8ff, sunI: 0.55, hemi: 0.42, lamp: 1.25, rain: 0.35, fogNear: 34, fogFar: 135 },
 ];
-const themeTarget = { sky: new THREE.Color(), horizon: new THREE.Color(), fog: new THREE.Color(), sun: new THREE.Color(), sunI: 2, hemi: 0.85, lamp: 0.5, rain: 0 };
+const themeTarget = { sky: new THREE.Color(), horizon: new THREE.Color(), fog: new THREE.Color(), sun: new THREE.Color(), sunI: 2, hemi: 0.85, lamp: 0.5, rain: 0, fogNear: 45, fogFar: 165 };
 const DIM = [1, 1, 0.82, 0.8, 0.55];
 let currentPlace = -1;
 function applyPlace(i) {
@@ -1542,29 +1636,177 @@ function applyPlace(i) {
   themeTarget.sky.setHex(p.sky).multiplyScalar(dim); themeTarget.horizon.setHex(p.horizon).multiplyScalar(dim);
   themeTarget.fog.setHex(p.fog).multiplyScalar(dim); themeTarget.sun.setHex(p.sun);
   themeTarget.sunI = p.sunI * dim; themeTarget.hemi = p.hemi * (0.5 + 0.5 * dim); themeTarget.lamp = d.lamp;
-  themeTarget.rain = p.snow ? 0.8 : p.dry ? 0 : d.rain;
-  scene.fog.near = p.fogNear; scene.fog.far = p.fogFar;
-  rain.material.color.setHex(p.snow ? 0xffffff : 0xaed6f5);
-  rain.material.size = p.snow ? 0.2 : 0.09;
+  themeTarget.rain = p.snow ? 0 : p.dry ? 0 : d.rain; // barf wali jagah par baarish nahi, barf girti hai
+  themeTarget.fogNear = p.fogNear; themeTarget.fogFar = p.fogFar;
+  // patton ka rang jagah ke hisaab se: jungle hare, sheher gulabi pankhudi, registan dhool
+  leafPts.material.color.setHex(i === 5 ? 0xd9b878 : (i === 2 || i === 3 || i === 7) ? 0xf6a8c8 : 0x7bc950);
+  weatherPlaceCheck();
 }
 function applyDistrictTheme() { applyPlace(placeAt(G.z + 40)); }
+
+/* ---------------- dynamic weather system ----------------
+   Mausam apne aap badalta hai (har ~45-75s ya district badalne par).
+   District ka apna mausam-mizaaj hai; jagah (barf/registan/gufa) usey
+   majboor karti hai. Saare params dheere-dheere blend hote hain, isliye
+   aasmaan/roshni/dhundh achanak nahi, naturally badalte hain. */
+const WEATHERS = {
+  sunny:  { label: '☀️ Dhoop nikal aayi', rain: 0,    snow: 0,   snowG: 0, fogFarK: 1.06, fogNearK: 1.1,  sunK: 1.12, hemiK: 1.06, lamp: 0,    cloud: 0.22, wet: 0,    leaf: 0.4,  gray: 0,    dark: 0,    wind: 0.25 },
+  cloudy: { label: '☁️ Baadal chha gaye', rain: 0,    snow: 0,   snowG: 0, fogFarK: 0.86, fogNearK: 0.9,  sunK: 0.62, hemiK: 0.92, lamp: 0.25, cloud: 1,    wet: 0.08, leaf: 0.55, gray: 0.48, dark: 0.12, wind: 0.55 },
+  rainy:  { label: '🌧️ Baarish shuru!',   rain: 0.9,  snow: 0,   snowG: 0, fogFarK: 0.64, fogNearK: 0.72, sunK: 0.45, hemiK: 0.82, lamp: 0.7,  cloud: 1,    wet: 1,    leaf: 0.2,  gray: 0.62, dark: 0.22, wind: 0.85 },
+  snowy:  { label: '❄️ Barf gir rahi hai', rain: 0,   snow: 0.95, snowG: 1, fogFarK: 0.62, fogNearK: 0.75, sunK: 0.72, hemiK: 1.02, lamp: 0.35, cloud: 0.8,  wet: 0.25, leaf: 0,    gray: 0.28, dark: 0.05, wind: 0.45 },
+  foggy:  { label: '🌫️ Kohra chha gaya',  rain: 0.06, snow: 0,   snowG: 0, fogFarK: 0.46, fogNearK: 0.52, sunK: 0.55, hemiK: 0.88, lamp: 0.85, cloud: 0.7,  wet: 0.4,  leaf: 0.15, gray: 0.72, dark: 0.15, wind: 0.15 },
+  stormy: { label: '⛈️ Toofaan aa gaya!', rain: 1.2,  snow: 0,   snowG: 0, fogFarK: 0.54, fogNearK: 0.62, sunK: 0.34, hemiK: 0.72, lamp: 1,    cloud: 1,    wet: 1,    leaf: 0.7,  gray: 0.78, dark: 0.34, wind: 1.7 },
+};
+const DISTRICT_WEATHER = [
+  ['sunny', 'cloudy', 'foggy', 'sunny', 'rainy'],
+  ['sunny', 'sunny', 'cloudy', 'rainy', 'cloudy'],
+  ['rainy', 'stormy', 'cloudy', 'rainy', 'foggy'],
+  ['cloudy', 'foggy', 'rainy', 'sunny', 'cloudy'],
+  ['foggy', 'rainy', 'stormy', 'cloudy', 'foggy'],
+];
+const WX_KEYS = ['rain', 'snow', 'snowG', 'fogFarK', 'fogNearK', 'sunK', 'hemiK', 'lamp', 'cloud', 'wet', 'leaf', 'gray', 'dark', 'wind'];
+const WX = {
+  name: 'sunny', timer: rand(45, 75), flash: 0, boltT: rand(3, 7), boltPhase: 0, thunderT: -1, wetCur: 0,
+  cur: Object.assign({}, WEATHERS.sunny),
+};
+function weatherAllowed(name) {
+  const p = PLACES[currentPlace];
+  if (!p) return true;
+  if (currentPlace === 4) return name === 'foggy' || name === 'cloudy'; // gufa mein baarish/barf/bijli nahi
+  if (p.dry && name === 'snowy') return false; // registan mein barf nahi
+  return true;
+}
+function setWeather(name, announce) {
+  if (!WEATHERS[name] || name === WX.name) return;
+  WX.name = name;
+  WX.timer = rand(45, 75);
+  if (announce && G.state === 'playing') banner(WEATHERS[name].label, 2100);
+}
+function pickWeather() {
+  const p = PLACES[currentPlace];
+  let pool;
+  if (p && p.snow) pool = ['snowy', 'snowy', 'cloudy', 'foggy'];
+  else if (currentPlace === 4) pool = ['foggy', 'cloudy'];
+  else if (currentPlace === 5) pool = ['sunny', 'sunny', 'cloudy', 'foggy'];
+  else pool = DISTRICT_WEATHER[G.district % DISTRICT_WEATHER.length];
+  const opts = pool.filter((w) => w !== WX.name && weatherAllowed(w));
+  if (opts.length) setWeather(pick(opts), true);
+}
+function weatherPlaceCheck() { // jagah badli aur mausam wahan mumkin nahi -> badal do
+  if (currentPlace >= 0 && !weatherAllowed(WX.name)) pickWeather();
+}
+/* badal (sprites) + geeli sadak ki chamak + barf ki safed parat: lazy build */
+let cloudGroup = null, cloudMat = null, wetPlane = null, snowPlane = null;
+const cloudData = [];
+function buildWeatherFX() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 26; i++) {
+    const x = rand(45, 211), y = rand(45, 88), r = rand(20, 46);
+    const gr = g.createRadialGradient(x, y, 2, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  cloudMat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, fog: false });
+  cloudGroup = new THREE.Group();
+  for (let i = 0; i < 12; i++) {
+    const sp = new THREE.Sprite(cloudMat);
+    const d = { x: rand(-70, 70), y: rand(27, 44), z: rand(-25, 175), w: rand(34, 66) };
+    sp.scale.set(d.w, d.w * rand(0.3, 0.42), 1);
+    cloudData.push(d); cloudGroup.add(sp);
+  }
+  scene.add(cloudGroup);
+  const mkPlane = (color, blending) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(10.6, 150),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, blending: blending || THREE.NormalBlending }));
+    m.rotation.x = -Math.PI / 2; m.renderOrder = 2; scene.add(m); return m;
+  };
+  wetPlane = mkPlane(0x9fd2f2, THREE.AdditiveBlending); wetPlane.position.y = 0.045;
+  snowPlane = mkPlane(0xf4f9ff); snowPlane.position.y = 0.055; snowPlane.renderOrder = 3;
+}
+const _wxGray = new THREE.Color(0x72808f), _wxWhite = new THREE.Color(0xffffff);
+const _effSky = new THREE.Color(), _effHor = new THREE.Color(), _effFog = new THREE.Color();
+function updateWeather(dt, t) {
+  if (!cloudGroup) buildWeatherFX();
+  // mausam ka timer sirf daudte waqt chalta hai
+  if (G.state === 'playing') {
+    WX.timer -= dt;
+    if (WX.timer <= 0) pickWeather();
+  }
+  // params ko target ki taraf dheere-dheere blend karo (natural transition)
+  const target = WEATHERS[WX.name], k = dampK(0.26, dt);
+  for (const key of WX_KEYS) WX.cur[key] = lerp(WX.cur[key], target[key], k);
+  // geelapan baarish rukne ke baad bhi kuch der rehta hai
+  const wetT = Math.max(WX.cur.wet, Math.min(1, rainAmount));
+  WX.wetCur = damp(WX.wetCur, wetT, wetT > WX.wetCur ? 0.35 : 0.045, dt);
+  // bijli: chamak + doosri chamak + der se garaj
+  if (WX.name === 'stormy' && currentPlace !== 4) {
+    WX.boltT -= dt;
+    if (WX.boltT <= 0) {
+      WX.flash = 1; WX.boltPhase = 0.14; WX.thunderT = rand(0.35, 1.7); WX.boltT = rand(3, 8.5);
+    }
+  }
+  if (WX.boltPhase > 0) { WX.boltPhase -= dt; if (WX.boltPhase <= 0) WX.flash = Math.max(WX.flash, 0.75); }
+  WX.flash *= Math.exp(-dt * 13);
+  if (WX.flash < 0.01) WX.flash = 0;
+  if (WX.thunderT > 0) { WX.thunderT -= dt; if (WX.thunderT <= 0) AudioSys.thunder(); }
+  // badal: hawa ke saath behte hain, hero ke saath recycle hote hain
+  const q = wxQ();
+  cloudGroup.visible = q > 0 && WX.cur.cloud > 0.04 && currentPlace !== 4;
+  if (cloudGroup.visible) {
+    cloudMat.opacity = 0.62 * WX.cur.cloud;
+    cloudMat.color.copy(_wxWhite).lerp(_wxGray, clamp(WX.cur.gray + WX.flash * -0.4, 0, 1));
+    cloudGroup.children.forEach((sp, i) => {
+      const d = cloudData[i];
+      d.x += (0.7 + WX.cur.wind * 2.4) * dt;
+      if (d.x > 85) d.x = -85;
+      sp.position.set(d.x, d.y, G.z + d.z);
+    });
+  }
+  // geeli sadak ki chamak + barf ki parat (hero ke saath chalti hain)
+  const p = PLACES[currentPlace];
+  wetPlane.visible = WX.wetCur > 0.03;
+  if (wetPlane.visible) { wetPlane.material.opacity = 0.15 * WX.wetCur; wetPlane.position.z = G.z + 52; }
+  const snowGround = (p && p.snow) ? 0.42 : (p && p.dry) ? 0 : WX.cur.snowG * 0.5;
+  snowPlane.visible = snowGround > 0.03;
+  if (snowPlane.visible) { snowPlane.material.opacity = snowGround; snowPlane.position.z = G.z + 52; }
+  updateRain(dt, G.z);
+  updateSnow(dt, G.z, t);
+  updateLeaves(dt, G.z, t);
+  updateSplashes(dt);
+}
 function updateTheme(dt) {
   const here = placeAt(G.z + 30);
   if (here !== currentPlace) {
     applyPlace(here);
     if (G.state === 'playing' && G.z > 40) banner(PLACES[here].name, 1600);
   }
-  const t = dampK(0.55, dt);
-  skyUniforms.top.value.lerp(themeTarget.sky, t);
-  skyUniforms.horizon.value.lerp(themeTarget.horizon, t);
-  scene.fog.color.lerp(themeTarget.fog, t);
+  const t = dampK(0.55, dt), w = WX.cur, p = PLACES[currentPlace];
+  // base theme (jagah+district) par mausam ka asar: gray/dark aasmaan, kam roshni
+  const dimK = 1 - w.dark * 0.3;
+  _effSky.copy(themeTarget.sky).lerp(_wxGray, w.gray * 0.62).multiplyScalar(dimK);
+  _effHor.copy(themeTarget.horizon).lerp(_wxGray, w.gray * 0.5).multiplyScalar(dimK);
+  _effFog.copy(themeTarget.fog).lerp(_wxGray, w.gray * 0.55);
+  if (WX.flash > 0) { _effSky.lerp(_wxWhite, WX.flash * 0.55); _effHor.lerp(_wxWhite, WX.flash * 0.45); }
+  skyUniforms.top.value.lerp(_effSky, t);
+  skyUniforms.horizon.value.lerp(_effHor, t);
+  scene.fog.color.lerp(_effFog, t);
+  // dhundh: door ki visibility kam, par paas ki rukawatein saaf (near bhi scale hota hai)
+  scene.fog.near = damp(scene.fog.near, themeTarget.fogNear * w.fogNearK, 0.5, dt);
+  scene.fog.far = damp(scene.fog.far, themeTarget.fogFar * w.fogFarK, 0.5, dt);
   sun.color.lerp(themeTarget.sun, t);
-  sun.intensity = lerp(sun.intensity, themeTarget.sunI, t);
-  hemi.intensity = lerp(hemi.intensity, themeTarget.hemi, t);
-  rainAmount = lerp(rainAmount, themeTarget.rain, t);
-  MAT.puddle.opacity = 0.35 + rainAmount * 0.55;
-  if (Math.abs((updateTheme._lamp ?? -1) - themeTarget.lamp) > 0.02) { updateTheme._lamp = themeTarget.lamp; lampGlows.forEach((gl) => { gl.material.opacity = 0.5 * themeTarget.lamp; }); }
-  MAT.beam.opacity = 0.07 + themeTarget.lamp * 0.11;
+  sun.intensity = lerp(sun.intensity, themeTarget.sunI * w.sunK + WX.flash * 7, t);
+  hemi.intensity = lerp(hemi.intensity, themeTarget.hemi * w.hemiK + WX.flash * 2.6, t);
+  const dry = p && (p.dry || currentPlace === 4);
+  const rainT = dry ? 0 : Math.max(themeTarget.rain, w.rain);
+  rainAmount = lerp(rainAmount, rainT, t);
+  const snowT = (p && p.snow) ? 0.85 : dry ? 0 : w.snow;
+  snowAmount = lerp(snowAmount, snowT, t);
+  MAT.puddle.opacity = 0.3 + WX.wetCur * 0.6;
+  const lampEff = clamp(themeTarget.lamp + w.lamp * 0.65, 0, 1.6);
+  if (Math.abs((updateTheme._lamp ?? -1) - lampEff) > 0.02) { updateTheme._lamp = lampEff; lampGlows.forEach((gl) => { gl.material.opacity = 0.5 * lampEff; }); }
+  MAT.beam.opacity = 0.07 + lampEff * 0.11;
 }
 
 /* ---------------- game state ---------------- */
@@ -2131,7 +2373,7 @@ function buildAmbient() {
 }
 function updateAmbient(dt, t) {
   if (!birds) buildAmbient();
-  const showBirds = save.settings.quality !== 'low';
+  const showBirds = save.settings.quality !== 'low' && rainAmount < 0.55 && WX.name !== 'stormy';
   birds.visible = showBirds;
   if (showBirds) birds.children.forEach((b) => {
     const u = b.userData, a = t * u.sp + u.ph;
@@ -2465,6 +2707,8 @@ function resetRun() {
   runner.group.rotation.set(0, 0, 0); runner.group.scale.setScalar(1); runner.group.visible = true;
   layTrack();
   nextSpawnZ = 62; nextPowerZ = 95; nextChestZ = 420; currentPlace = -1;
+  WX.name = 'sunny'; WX.timer = rand(45, 75); WX.flash = 0; WX.thunderT = -1; WX.wetCur = 0;
+  Object.assign(WX.cur, WEATHERS.sunny); rainAmount = 0; snowAmount = 0;
   [0, 1, 2].forEach((l) => spawnCoins(l, 24, 7, 0.85, false));
   applyDistrictTheme(0);
   ensureSpawns();
@@ -2546,6 +2790,7 @@ function districtClear() {
   applyDistrictTheme(G.district);
   const d = DISTRICTS[G.district % DISTRICTS.length];
   banner('🏁 District Clear! +🪙' + reward + ' · 🏙 ' + d.name + (d.rain > 0.5 ? ' 🌧' : ''), 2200);
+  if (Math.random() < 0.65) setTimeout(() => { if (G.state === 'playing') pickWeather(); }, 2600); // banner ke baad mausam badle
   burst(G.x, 2.2, G.z + 2, 90, 0xfbbf24, 3.4, 5);
   checkAchievements(); updateHUD();
 }
@@ -2734,9 +2979,9 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     // Theme/particles/rain/auto-scaler once per RENDERED frame with the
     // full frame dt — running them per physics substep multiplied their
     // rates and made animation/camera advance unevenly.
+    updateWeather(frameDt, t);
     updateTheme(frameDt);
     updateParticles(frameDt);
-    updateRain(frameDt, G.z);
     const sigPhase = Math.floor(t * 1.4);
     if (sigPhase !== update._sig) { update._sig = sigPhase; signalMats.forEach((m, i) => { m.emissiveIntensity = (sigPhase + i) % 2 ? 2.0 : 0.25; }); }
     autoScale(frameDt);
@@ -2882,7 +3127,13 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     if (G.ghostTimer <= 0 && G.ghostRec.length < 900) { G.ghostTimer = 0.2; G.ghostRec.push([+G.runTime.toFixed(2), +G.z.toFixed(1), +G.x.toFixed(2), +G.y.toFixed(2), G.sliding > 0 ? 1 : 0]); }
     updateChests(dt, t);
     dustTimer -= dt;
-    if (G.grounded && dustTimer <= 0) { dustTimer = 0.13; G._foot = !G._foot; burst(G.x + (G._foot ? 0.22 : -0.22), G.y + 0.06, G.z - 0.35, 3, 0xcbb59a, 0.55, 0.8); }
+    if (G.grounded && dustTimer <= 0) {
+      dustTimer = 0.13; G._foot = !G._foot;
+      const fx = G.x + (G._foot ? 0.22 : -0.22);
+      if (rainAmount > 0.3) splashBurst(fx, G.y + 0.05, G.z - 0.3, 7); // geeli sadak par chheente
+      else if (snowAmount > 0.3) burst(fx, G.y + 0.06, G.z - 0.35, 3, 0xffffff, 0.5, 0.7);
+      else burst(fx, G.y + 0.06, G.z - 0.35, 3, 0xcbb59a, 0.55, 0.8);
+    }
     if (visual) { hudTimer -= frameDt; if (hudTimer <= 0) { hudTimer = 0.12; updateHUD(); } }
   }
   // debris physics (visual frame only)
