@@ -799,6 +799,74 @@ async function loadSheruGLB() {
     runner.glbReady = false;
   }
 }
+/* ---- Exact uploaded GLB chaser (Crocodile_Rigged.glb, embedded base64) ---- */
+// Replaces the police officer visual inside officer.group, reusing all of
+// his positioning logic (menu beside Sheru, chase behind, catch rush).
+// Model faces +Z (glasses +Z, tail -Z), feet at y=0, height 1.892 ->
+// scale to ~2.1, slightly smaller than Sheru (2.25). Menu rotation.y =
+// PI-0.22 turns him to face the camera; chase rotation.y -> 0 runs +Z.
+// Procedural officer stays as fallback if the GLB fails to load.
+officer.glbReady = false; officer.glbMixer = null; officer.glbActions = {}; officer.glbClip = null;
+function setCrocClip(name, timeScale) {
+  const next = officer.glbActions[name];
+  if (!next) return;
+  next.timeScale = timeScale || 1;
+  if (officer.glbClip === name) return;
+  const prev = officer.glbActions[officer.glbClip];
+  next.reset().setEffectiveWeight(1).fadeIn(0.18).play();
+  if (prev && prev !== next) prev.fadeOut(0.18);
+  officer.glbClip = name;
+}
+async function loadCrocGLB() {
+  try {
+    const [{ GLTFLoader }, modelMod] = await Promise.all([
+      import('three/addons/loaders/GLTFLoader.js'),
+      import('./crocodile-model.js'),
+    ]);
+    const b64 = modelMod.CROCODILE_GLB_BASE64;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const gltf = await new Promise((resolve, reject) => {
+      new GLTFLoader().parse(bytes.buffer, '', resolve, reject);
+    });
+    const model = gltf.scene;
+    model.scale.setScalar(2.1 / 1.892);
+    model.position.y = 0; // feet already at y=0 in the GLB
+    model.traverse((o) => {
+      if (o.isMesh || o.isSkinnedMesh) {
+        o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        ms.forEach((m) => {
+          if (m && m.map) m.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+        });
+      }
+    });
+    officer.glbMixer = new THREE.AnimationMixer(model);
+    (gltf.animations || []).forEach((clip) => {
+      const action = officer.glbMixer.clipAction(clip);
+      if (clip.name === 'Jumping' || clip.name === 'Sliding') { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+      officer.glbActions[clip.name] = action;
+    });
+    // Hide procedural fallback officer, show exact GLB crocodile.
+    [...officer.group.children].forEach((c) => { c.visible = false; });
+    officer.group.add(model);
+    officer.glbModel = model;
+    officer.glbReady = true;
+    setCrocClip('Idle', 1);
+    officer.glbMixer.update(0.01);
+  } catch (e) {
+    console.warn('Crocodile GLB load failed, procedural officer fallback:', e);
+    officer.glbReady = false;
+  }
+}
+function animateCroc(dt) {
+  if (!officer.glbReady || !officer.glbMixer) return;
+  if (G.state === 'menu' || G.state === 'gameover') setCrocClip('Idle', 1);
+  else if (G.state === 'caught') setCrocClip(G.catchT < 0.55 ? 'Running' : 'Idle', 1.25);
+  else if (G.state === 'playing' && G.chase > 0) setCrocClip('Running', clamp(G.speed / 10.5, 0.9, 1.9));
+  officer.glbMixer.update(dt);
+}
 function animateGLB(dt, t, sliding) {
   if (G.state === 'menu') {
     runner.group.position.set(-0.85, 0, G.z + 0.6);
@@ -809,7 +877,7 @@ function animateGLB(dt, t, sliding) {
     officer.group.position.set(0.95, 0, G.z + 0.35);
     officer.group.rotation.set(0, Math.PI - 0.22, 0);
     officer.blob.position.set(0.95, 0.03, G.z + 0.35);
-    poseIdle(officer.parts, t, true);
+    if (!officer.glbReady) poseIdle(officer.parts, t, true);
   } else if (G.state === 'caught' || G.state === 'gameover') {
     runner.group.rotation.y = lerp(runner.group.rotation.y, 0.55, clamp(dt * 6, 0, 1));
     runner.group.rotation.x = lerp(runner.group.rotation.x, 0.06, clamp(dt * 8, 0, 1));
@@ -1542,12 +1610,12 @@ function settingsHTML() {
 }
 function howtoHTML() {
   return `<div class="keys">
-    <span>👆 Tap</span><span>Tap anywhere to play — Sheru Bhai runs, the officer chases!</span>
+    <span>👆 Tap</span><span>Tap anywhere to play — Sheru Bhai runs, the crocodile chases!</span>
     <span>👉 Swipe ◀ ▶</span><span>Swipe left / right on the screen to switch lane</span>
     <span>👆 Swipe ▲</span><span>Swipe up to jump over barriers &amp; cones</span>
     <span>👇 Swipe ▼</span><span>Swipe down to slide under signs</span>
     <span><kbd>◀</kbd><kbd>▶</kbd><kbd>▲</kbd><kbd>▼</kbd></span><span>Desktop: arrow keys / WASD / mouse drag also work</span>
-    <span>👮</span><span>Crash and the officer will catch Sheru — revive to escape!</span>
+    <span>🐊</span><span>Crash and the crocodile will catch Sheru — revive to escape!</span>
     <span><kbd>P</kbd> / <kbd>Esc</kbd></span><span>Pause</span>
     <span>🪙</span><span>Collect coins — magnet pulls them in</span>
     <span>🛡 ⚡ 🧲 👟</span><span>Shield, 2× score, magnet &amp; super sneakers</span>
@@ -1981,13 +2049,15 @@ function update(dtRaw) {
     op.z = lerp(op.z, tz, clamp(dtRaw * 7, 0, 1));
     officer.group.rotation.y = lerp(officer.group.rotation.y, -0.35, clamp(dtRaw * 6, 0, 1));
     G.officerPhase += dtRaw * 13;
-    if (G.catchT < 0.55) poseRun(officer.parts, G.officerPhase, 1.0, 1.02);
+    if (G.catchT < 0.55) { if (!officer.glbReady) poseRun(officer.parts, G.officerPhase, 1.0, 1.02); }
     else {
       // grab: arm reaches onto Sheru's shoulder, Sheru stumbles
-      poseRun(officer.parts, G.officerPhase, 0.25, 1.02);
-      officer.parts.armR.sh.rotation.x = -1.25; officer.parts.armR.el.rotation.x = -0.35;
-      officer.parts.armL.sh.rotation.x = -0.9;
-      if (!G._caughtBanner) { G._caughtBanner = true; banner('👮 Pakda Gaya!', 1000); AudioSys.tone(392, 0.25, 'square', 0.16, 262); }
+      if (!officer.glbReady) {
+        poseRun(officer.parts, G.officerPhase, 0.25, 1.02);
+        officer.parts.armR.sh.rotation.x = -1.25; officer.parts.armR.el.rotation.x = -0.35;
+        officer.parts.armL.sh.rotation.x = -0.9;
+      }
+      if (!G._caughtBanner) { G._caughtBanner = true; banner('🐊 Pakda Gaya!', 1000); AudioSys.tone(392, 0.25, 'square', 0.16, 262); }
     }
     officer.blob.position.set(op.x, 0.03, op.z);
     if (G.catchT >= 1.2) { G._caughtBanner = false; endRun(); }
@@ -2001,7 +2071,7 @@ function update(dtRaw) {
     op.z = G.z - back; op.y = 0;
     officer.group.rotation.y = lerp(officer.group.rotation.y, 0, clamp(dtRaw * 8, 0, 1));
     G.officerPhase += dtRaw * (13 - k * 3);
-    poseRun(officer.parts, G.officerPhase, 1.05, 1.02);
+    if (!officer.glbReady) poseRun(officer.parts, G.officerPhase, 1.05, 1.02);
     officer.blob.position.set(op.x, 0.03, op.z);
     if (G.chase <= 0) { officer.group.visible = false; officer.blob.visible = false; }
   }
@@ -2012,6 +2082,7 @@ function update(dtRaw) {
 }
 let backpack = null;
 function animateRunner(dt, t) {
+  animateCroc(dt);
   const p = runner.parts;
   runner.group.position.set(G.x, G.y, G.z);
   runner.blob.position.set(G.x, (G._ground || 0) + 0.03, G.z);
@@ -2037,7 +2108,7 @@ function animateRunner(dt, t) {
     officer.group.position.set(0.95, 0, G.z + 0.35);
     officer.group.rotation.set(0, Math.PI - 0.22, 0);
     officer.blob.position.set(0.95, 0.03, G.z + 0.35);
-    poseIdle(officer.parts, t, true);
+    if (!officer.glbReady) poseIdle(officer.parts, t, true);
     return;
   }
   if (G.state === 'caught' || G.state === 'gameover') {
@@ -2194,7 +2265,10 @@ async function boot() {
     }],
     ['Warming up Sheru Bhai…', () => { buildRunner(); buildOfficer();
       backpack = world.buildBackpack(); backpack.position.set(0, 0.38, -0.36); backpack.visible = false; runner.parts.torso.add(backpack); }],
-    ['Sheru Bhai aa raha hai…', async () => { await Promise.race([loadSheruGLB(), new Promise((r) => setTimeout(r, 9000))]); }],
+    ['Sheru Bhai aa raha hai…', async () => { await Promise.all([
+      Promise.race([loadSheruGLB(), new Promise((r) => setTimeout(r, 9000))]),
+      Promise.race([loadCrocGLB(), new Promise((r) => setTimeout(r, 9000))]),
+    ]); }],
     ['Taiyari ho rahi hai…', () => { applyQuality(); prewarm(); }],
     ['Tuning lights…', () => { applyDistrictTheme(0); applyQuality(); onResize(); wireButtons(); resetRun(); }],
   ];
