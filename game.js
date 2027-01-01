@@ -498,13 +498,14 @@ function recycleTrack() {
 }
 
 /* ---------------- runner character ---------------- */
-// Hero "Sheru": four-legged white lion, thick white mane, amber eyes.
+// Hero "Sheru Bhai": upright white lion, premium white 3-piece suit, gold chains, sunglasses.
+// Shop outfits recolour the suit only (classic = reference white suit).
 const OUTFITS = [
-  { id: 'classic', name: 'White Mane', price: 0, jacket: 0xf1ede4, cap: 0xe4ded1, shoes: 0xf5f2ea, pants: 0xebe6dc },
-  { id: 'sunset', name: 'Blue Mane', price: 150, jacket: 0x1d4ed8, cap: 0x1e3a8a, shoes: 0x111827, pants: 0x1e3a8a },
-  { id: 'violet', name: 'Violet Mane', price: 300, jacket: 0x7c3aed, cap: 0x4c1d95, shoes: 0x111827, pants: 0x5b21b6 },
-  { id: 'gold', name: 'Green Mane', price: 600, jacket: 0x15803d, cap: 0x14532d, shoes: 0x3f2a14, pants: 0x166534 },
-  { id: 'mint', name: 'Mint Mane', price: 450, jacket: 0xa7f3d0, cap: 0x6ee7b7, shoes: 0xf8fafc, pants: 0x99e6c4 },
+  { id: 'classic', name: 'White Suit', price: 0, jacket: 0xf6f1e7, cap: 0xefe7d8, shoes: 0xfbf8f1, pants: 0xf2ecdf },
+  { id: 'sunset', name: 'Blue Suit', price: 150, jacket: 0x1d4ed8, cap: 0x1e3a8a, shoes: 0x111827, pants: 0x1e3a8a },
+  { id: 'violet', name: 'Violet Suit', price: 300, jacket: 0x7c3aed, cap: 0x4c1d95, shoes: 0x111827, pants: 0x5b21b6 },
+  { id: 'gold', name: 'Green Suit', price: 600, jacket: 0x15803d, cap: 0x14532d, shoes: 0x3f2a14, pants: 0x166534 },
+  { id: 'mint', name: 'Mint Suit', price: 450, jacket: 0xa7f3d0, cap: 0x6ee7b7, shoes: 0xf8fafc, pants: 0x99e6c4 },
 ];
 const runner = { group: new THREE.Group(), parts: {}, mats: {} };
 const officer = { group: new THREE.Group(), parts: {} };
@@ -517,160 +518,204 @@ function limb(matTop, matBot, matEnd, upperLen, lowerLen, r) {
 }
 function buildRunner() {
   const g = runner.group;
-  // FOUR-LEGGED white lion: pure white fur, thick cream mane, amber eyes. No suit.
-  // Outfit shop tints mane/body shades (classic = pure white).
-  const std = (o) => new THREE.MeshStandardMaterial(o);
-  runner.mats.jacket = std({ color: 0xf3ead2, roughness: 1 });            // mane tint (shop)
-  runner.mats.cap = std({ color: 0xe6d7b4, roughness: 1 });               // mane shade (shop)
-  runner.mats.shoes = std({ color: 0xfaf6ec, roughness: 0.95 });          // paws (shop)
-  runner.mats.pants = std({ color: 0xf7f2e6, roughness: 0.97 });          // body shade (shop)
-  const maneMat = runner.mats.jacket, maneShade = runner.mats.cap;
-  const pawMat = runner.mats.shoes, bodyShade = runner.mats.pants;
-  const fur = std({ color: 0xfbf7ee, roughness: 0.97 });
-  const furLight = std({ color: 0xffffff, roughness: 0.95 });
-  const maneLight = std({ color: 0xf8efdb, roughness: 1 });
-  const maneDark = std({ color: 0xd9c69c, roughness: 1 });
-  const noseM = std({ color: 0x9a5a52, roughness: 0.45 });
-  const dark = std({ color: 0x17110c, roughness: 0.35 });
-  const amber = std({ color: 0xe09a1e, roughness: 0.15, emissive: 0x6a3400, emissiveIntensity: 0.55 });
-  const clawM = std({ color: 0xe8ddc8, roughness: 0.4 });
+  // UPRIGHT anthropomorphic white lion (reference): fluffy cream mane, white
+  // 3-piece suit, gold chains + watch, black sunglasses, white shoes.
+  // Original procedural 3D (photo-real exact match impossible); closest premium stylized.
+  const std = (o) => new THREE.MeshStandardMaterial(o); // hero only: glossy suit/gold/glass
+  runner.mats.jacket = std({ color: 0xf6f1e7, roughness: 0.42, metalness: 0.05, envMapIntensity: 0.9 }); // blazer (shop)
+  runner.mats.cap = std({ color: 0xefe7d8, roughness: 0.5, envMapIntensity: 0.7 });                        // waistcoat (shop)
+  runner.mats.shoes = std({ color: 0xfbf8f1, roughness: 0.28, envMapIntensity: 1.1 });                      // shoes (shop)
+  runner.mats.pants = std({ color: 0xf2ecdf, roughness: 0.48, envMapIntensity: 0.8 });                      // trousers (shop)
+  const jacketM = runner.mats.jacket, waistM = runner.mats.cap;
+  const shoeM = runner.mats.shoes, pantsM = runner.mats.pants;
+  const shirtM = std({ color: 0xffffff, roughness: 0.55 });
+  const fur = std({ color: 0xf7f1e3, roughness: 0.95 });
+  const furLight = std({ color: 0xfffdf6, roughness: 0.92 });
+  const maneMats = [0xf6ecd7, 0xefe0c2, 0xe4d0a8, 0xfbf5e6].map((c) => std({ color: c, roughness: 1 }));
+  const noseM = std({ color: 0x8a4f47, roughness: 0.4 });
+  const dark = std({ color: 0x17110c, roughness: 0.3 });
+  const amber = std({ color: 0xe09a1e, roughness: 0.15, emissive: 0x6a3400, emissiveIntensity: 0.6 });
+  const gold = std({ color: 0xd9a62e, roughness: 0.22, metalness: 0.95, envMapIntensity: 1.9 });
+  const goldDark = std({ color: 0xb07f1a, roughness: 0.3, metalness: 0.95, envMapIntensity: 1.6 });
+  const glassM = std({ color: 0x0a0c10, roughness: 0.08, metalness: 0.6, envMapIntensity: 2.4 });
+  const soleM = std({ color: 0x3a2c20, roughness: 0.7 });
   const ball = cachedGeo('lball', () => new THREE.SphereGeometry(1, 14, 11));
-  const lockGeo = cachedGeo('maneLock', () => new THREE.ConeGeometry(0.5, 1, 7));
   const orb = (parent, mat, x, y, z, sx, sy, sz, rz, rx) => {
     const m = new THREE.Mesh(ball, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz);
     if (rz) m.rotation.z = rz; if (rx) m.rotation.x = rx; parent.add(m); return m;
   };
-  const lock = (parent, mat, x, y, z, w, len, rz, rx) => {
-    const m = new THREE.Mesh(lockGeo, mat);
-    m.position.set(x, y, z); m.scale.set(w, len, w * 0.7);
-    m.rotation.set(rx || 0, 0, rz || 0); parent.add(m); return m;
+  // Fluffy mane lock: soft elongated ellipsoid (never a sharp cone), pointing
+  // along direction (dx,dy) in the XY plane, gently flattened front-to-back.
+  const tuft = (parent, mat, x, y, z, w, len, dx, dy) => {
+    const m = new THREE.Mesh(ball, mat);
+    m.position.set(x, y, z); m.scale.set(w, len, w * 0.78);
+    m.rotation.z = Math.atan2(-dx, dy); parent.add(m); return m;
   };
 
-  // Body root ("hips" = rear body pivot). Lion faces +z. Feet touch y=0.
-  const hips = new THREE.Group(); hips.position.y = 0.80; g.add(hips); runner.parts.hips = hips;
-  // Rear body: muscular haunches, rump, belly flowing into chest.
-  orb(hips, fur, 0, 0.02, -0.34, 0.30, 0.30, 0.36);                 // rump
-  orb(hips, bodyShade, 0, -0.04, -0.02, 0.285, 0.285, 0.42);        // barrel/belly
+  /* ---- hips / pelvis ---- */
+  const hips = new THREE.Group(); hips.position.y = 1.00; g.add(hips); runner.parts.hips = hips;
+  orb(hips, pantsM, 0, 0.02, 0, 0.265, 0.20, 0.185);                 // pelvis in trousers
+  orb(hips, jacketM, 0, 0.13, -0.02, 0.285, 0.16, 0.20);             // jacket skirt over hips
+  // Jacket tails (back view while running): two flaps + centre vent.
   [-1, 1].forEach((s) => {
-    orb(hips, fur, s * 0.20, -0.02, -0.42, 0.17, 0.27, 0.26);       // haunch muscle
-    orb(hips, bodyShade, s * 0.24, 0.10, -0.30, 0.11, 0.16, 0.24);  // hip shading
+    const tail = box(0.20, 0.42, 0.045, jacketM, s * 0.115, -0.10, -0.205, false);
+    tail.rotation.x = 0.10; tail.rotation.z = s * 0.05; hips.add(tail);
   });
-  orb(hips, furLight, 0, -0.20, -0.05, 0.23, 0.16, 0.40);           // pale belly underside
-  // Back fur ridge locks along spine.
-  for (let i = 0; i < 5; i++) lock(hips, i % 2 ? maneLight : maneMat, 0, 0.30, -0.42 + i * 0.17, 0.11, 0.20, 0, -0.5);
+  hips.add(box(0.46, 0.05, 0.03, waistM, 0, 0.10, -0.20, false));    // back waist seam
 
-  // Tail: long, segmented, dark tuft. Streams behind while galloping.
-  const tailBase = new THREE.Group(); tailBase.position.set(0, 0.14, -0.62); hips.add(tailBase);
-  const tailMid = new THREE.Group(); tailMid.position.set(0, -0.10, -0.26); tailBase.add(tailMid);
-  const tailEnd = new THREE.Group(); tailEnd.position.set(0, -0.06, -0.26); tailMid.add(tailEnd);
-  const t1 = cyl(0.040, 0.034, 0.34, fur, 0, -0.05, -0.13, 8); t1.rotation.x = 1.15; tailBase.add(t1);
-  const t2 = cyl(0.034, 0.028, 0.34, fur, 0, -0.03, -0.13, 8); t2.rotation.x = 1.30; tailMid.add(t2);
-  orb(tailEnd, maneDark, 0, 0.02, -0.08, 0.075, 0.12, 0.075);
-  lock(tailEnd, maneShade, 0, -0.09, -0.08, 0.13, 0.24, Math.PI, 0.2);
+  // Lion tail emerging behind the suit, cream tuft at the end.
+  const tailBase = new THREE.Group(); tailBase.position.set(0, 0.10, -0.20); hips.add(tailBase);
+  const tailMid = new THREE.Group(); tailMid.position.set(0, -0.24, -0.14); tailBase.add(tailMid);
+  const tailEnd = new THREE.Group(); tailEnd.position.set(0, -0.24, -0.10); tailMid.add(tailEnd);
+  const t1 = cyl(0.038, 0.032, 0.34, fur, 0, -0.13, -0.06, 8); t1.rotation.x = 0.45; tailBase.add(t1);
+  const t2 = cyl(0.032, 0.027, 0.34, fur, 0, -0.13, -0.04, 8); t2.rotation.x = 0.35; tailMid.add(t2);
+  orb(tailEnd, maneMats[2], 0, -0.10, -0.03, 0.070, 0.125, 0.070);
+  tuft(tailEnd, maneMats[1], 0, -0.20, -0.03, 0.055, 0.11, 0, -1);
   runner.parts.tail = tailBase; runner.parts.tailMid = tailMid; runner.parts.tailEnd = tailEnd;
 
-  // Front body ("torso" = chest/shoulders pivot for spine flex).
-  const torso = new THREE.Group(); torso.position.set(0, 0.02, 0.28); hips.add(torso); runner.parts.torso = torso;
-  orb(torso, fur, 0, 0.0, 0.02, 0.315, 0.325, 0.34);                // deep muscular chest
-  orb(torso, furLight, 0, -0.16, 0.10, 0.24, 0.20, 0.26);           // chest underside
+  /* ---- torso: blazer, waistcoat, shirt, lapels ---- */
+  const torso = new THREE.Group(); torso.position.y = 0.04; hips.add(torso); runner.parts.torso = torso;
+  orb(torso, jacketM, 0, 0.34, -0.01, 0.305, 0.37, 0.205);           // broad blazer chest
+  orb(torso, jacketM, 0, 0.60, -0.01, 0.315, 0.17, 0.20);            // shoulders
+  orb(torso, waistM, 0, 0.30, 0.145, 0.185, 0.30, 0.10);             // waistcoat front
+  const shirt = box(0.15, 0.34, 0.045, shirtM, 0, 0.52, 0.185, false); shirt.rotation.x = -0.08; torso.add(shirt);
   [-1, 1].forEach((s) => {
-    orb(torso, fur, s * 0.23, 0.02, 0.10, 0.15, 0.24, 0.24);        // shoulder muscle
-    orb(torso, bodyShade, s * 0.27, -0.10, 0.02, 0.10, 0.17, 0.20); // shoulder shading
+    const lapel = box(0.105, 0.42, 0.035, jacketM, s * 0.155, 0.47, 0.20, false);
+    lapel.rotation.z = s * 0.30; lapel.rotation.y = s * -0.18; torso.add(lapel);   // blazer lapels
+    const panel = box(0.13, 0.46, 0.035, jacketM, s * 0.225, 0.22, 0.155, false);
+    panel.rotation.z = s * 0.10; panel.rotation.y = s * -0.35; torso.add(panel);   // open jacket fronts
+    torso.add(box(0.13, 0.035, 0.03, waistM, s * 0.24, 0.10, 0.145, false));      // pocket flaps
+    orb(torso, jacketM, s * 0.315, 0.58, 0, 0.115, 0.13, 0.13);                   // shoulder caps
   });
-  const neck = cyl(0.20, 0.27, 0.34, fur, 0, 0.20, 0.30, 12); neck.rotation.x = 0.65; torso.add(neck);
+  torso.add(box(0.075, 0.06, 0.025, shirtM, -0.235, 0.44, 0.175, false));          // pocket square
+  for (let i = 0; i < 4; i++) orb(torso, gold, 0, 0.40 - i * 0.105, 0.235 - i * 0.012, 0.021, 0.021, 0.014); // waistcoat gold buttons
+  orb(torso, goldDark, 0.185, 0.16, 0.20, 0.024, 0.024, 0.015);                    // jacket button
+  const collar = cyl(0.145, 0.175, 0.13, jacketM, 0, 0.72, -0.03, 12); collar.scale.z = 0.85; torso.add(collar);
+  const neck = cyl(0.105, 0.13, 0.20, fur, 0, 0.74, 0.02, 10); torso.add(neck);
 
-  /* ---- Lion head + mane ---- */
-  const headG = new THREE.Group(); headG.position.set(0, 0.34, 0.44); torso.add(headG); runner.parts.head = headG;
-  const maneG = new THREE.Group(); maneG.position.set(0, 0.02, -0.10); headG.add(maneG); runner.parts.mane = maneG;
-  orb(headG, fur, 0, 0.05, 0.02, 0.20, 0.205, 0.20);                // skull
-  orb(headG, furLight, 0, -0.02, 0.15, 0.155, 0.14, 0.12);          // face front
+  /* ---- gold chains (bounce as one group) ---- */
+  const chains = new THREE.Group(); chains.position.set(0, 0.66, 0.16); torso.add(chains);
+  runner.parts.chains = chains;
+  [[0.125, 0.017, 0.02], [0.165, 0.015, 0.045], [0.205, 0.013, 0.065]].forEach(([r, tube, z], i) => {
+    const c = new THREE.Mesh(cachedGeo('chain' + r, () => new THREE.TorusGeometry(r, tube, 7, 26, Math.PI)),
+      i === 1 ? goldDark : gold);
+    c.rotation.z = Math.PI; c.rotation.x = 0.22; c.scale.y = 1.28; c.position.z = z; chains.add(c);
+  });
+  orb(chains, gold, 0, -0.285, 0.075, 0.038, 0.048, 0.018);          // medallion
+  orb(chains, amber, 0, -0.285, 0.092, 0.018, 0.024, 0.010);         // amber stone
+
+  /* ---- lion head, face, sunglasses ---- */
+  const headG = new THREE.Group(); headG.position.set(0, 0.80, 0.03); torso.add(headG); runner.parts.head = headG;
+  orb(headG, fur, 0, 0.14, 0, 0.195, 0.205, 0.19);                   // skull
+  orb(headG, furLight, 0, 0.06, 0.11, 0.165, 0.155, 0.12);           // face front / cheeks
   runner.parts.ears = [];
   [-1, 1].forEach((s) => {
-    orb(headG, fur, s * 0.115, 0.14, 0.10, 0.085, 0.06, 0.075);     // brow
-    orb(headG, furLight, s * 0.07, -0.075, 0.225, 0.082, 0.062, 0.075); // muzzle pads
-    orb(headG, amber, s * 0.082, 0.085, 0.185, 0.034, 0.038, 0.022);    // amber eyes
-    orb(headG, dark, s * 0.082, 0.085, 0.203, 0.015, 0.024, 0.010);     // pupils
-    orb(headG, furLight, s * 0.072, 0.108, 0.205, 0.010, 0.010, 0.006);  // eye glint
-    const ear = new THREE.Group(); ear.position.set(s * 0.17, 0.24, -0.02); headG.add(ear);
-    orb(ear, fur, 0, 0.03, 0, 0.075, 0.085, 0.042);
-    orb(ear, noseM, 0, 0.03, 0.035, 0.038, 0.048, 0.018);
+    orb(headG, fur, s * 0.105, 0.225, 0.10, 0.085, 0.055, 0.07);     // brow
+    orb(headG, furLight, s * 0.068, 0.005, 0.175, 0.080, 0.062, 0.075); // muzzle pads
+    orb(headG, amber, s * 0.080, 0.175, 0.165, 0.033, 0.037, 0.020);    // amber eyes (behind glasses)
+    orb(headG, dark, s * 0.080, 0.175, 0.182, 0.014, 0.023, 0.009);     // pupils
+    const ear = new THREE.Group(); ear.position.set(s * 0.165, 0.315, -0.03); headG.add(ear);
+    orb(ear, fur, 0, 0.02, 0, 0.072, 0.082, 0.040);
+    orb(ear, noseM, 0, 0.02, 0.032, 0.036, 0.046, 0.016);
     runner.parts.ears.push(ear);
-    // whisker dots
-    [-0.02, 0.015].forEach((dy) => orb(headG, maneDark, s * 0.10, -0.055 + dy, 0.27, 0.008, 0.008, 0.006));
   });
-  const bridge = box(0.065, 0.15, 0.06, furLight, 0, 0.03, 0.235, false); bridge.rotation.x = 0.3; headG.add(bridge);
-  orb(headG, noseM, 0, -0.025, 0.29, 0.056, 0.038, 0.034);          // nose
-  headG.add(box(0.012, 0.045, 0.014, noseM, 0, -0.085, 0.285, false));
-  headG.add(box(0.105, 0.013, 0.014, noseM, 0, -0.108, 0.27, false)); // mouth
-  orb(headG, furLight, 0, -0.145, 0.17, 0.09, 0.055, 0.08);         // jaw/chin
-  lock(headG, maneLight, 0, -0.23, 0.14, 0.13, 0.20, Math.PI, 0.15); // chin tuft
-  // Thick flowing mane: layered locks, longest below/sides, forehead clear.
-  orb(maneG, maneMat, 0, 0.02, -0.10, 0.30, 0.34, 0.24);
+  const bridge = box(0.06, 0.14, 0.055, furLight, 0, 0.11, 0.185, false); bridge.rotation.x = 0.25; headG.add(bridge);
+  orb(headG, noseM, 0, 0.045, 0.235, 0.055, 0.037, 0.032);           // lion nose
+  headG.add(box(0.012, 0.04, 0.012, noseM, 0, -0.02, 0.23, false));
+  headG.add(box(0.10, 0.013, 0.012, noseM, 0, -0.045, 0.215, false)); // mouth
+  orb(headG, furLight, 0, -0.085, 0.125, 0.088, 0.055, 0.075);       // jaw / chin
+  tuft(headG, maneMats[3], 0, -0.16, 0.10, 0.060, 0.10, 0, -1);      // chin beard tuft
+  // Black sunglasses: glossy lenses, gold bridge + temples, top bar.
+  [-1, 1].forEach((s) => {
+    orb(headG, glassM, s * 0.082, 0.175, 0.185, 0.078, 0.058, 0.030);
+    orb(headG, furLight, s * 0.058, 0.20, 0.212, 0.016, 0.010, 0.006); // lens glint
+    const temple = box(0.018, 0.018, 0.20, goldDark, s * 0.165, 0.20, 0.08, false);
+    temple.rotation.y = s * 0.10; headG.add(temple);
+  });
+  headG.add(box(0.055, 0.016, 0.02, gold, 0, 0.20, 0.205, false));   // gold bridge
+  headG.add(box(0.30, 0.018, 0.02, dark, 0, 0.232, 0.19, false));    // top frame bar
+
+  /* ---- fluffy flowing mane: overlapping soft locks, no spikes ---- */
+  const maneG = new THREE.Group(); maneG.position.set(0, 0.14, -0.04); headG.add(maneG); runner.parts.mane = maneG;
+  orb(maneG, maneMats[1], 0, 0.02, -0.13, 0.32, 0.40, 0.22);         // mane mass behind head
+  orb(maneG, maneMats[0], 0, -0.28, -0.14, 0.30, 0.30, 0.20);        // lower mane over shoulders
+  // Layered rings of soft locks around the face; longer below and at the sides.
   const rings = [
-    [-0.24, 0.34, 20, 0.36], [-0.15, 0.35, 18, 0.33], [-0.06, 0.33, 17, 0.29],
-    [0.03, 0.30, 15, 0.24], [-0.31, 0.27, 14, 0.32],
+    [-0.17, 0.335, 18, 0.175], [-0.09, 0.345, 18, 0.165], [-0.01, 0.335, 16, 0.15], [0.06, 0.305, 14, 0.13],
   ];
   rings.forEach(([z, r, n, len], ring) => {
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + ring * 0.19;
+      const a = (i / n) * Math.PI * 2 + ring * 0.21;
       const dx = Math.cos(a), dy = Math.sin(a);
-      if (ring >= 3 && dy > 0.5 && Math.abs(dx) < 0.6) continue;
-      const down = dy < -0.35 ? 1.5 : dy < 0.2 ? 1.18 : 0.85;
-      const mat = (i + ring) % 3 === 0 ? maneLight : (i + ring) % 3 === 1 ? maneMat : maneDark;
-      lock(maneG, mat, dx * r, 0.03 + dy * r, z, 0.14, len * down, Math.atan2(dx, -dy), ring < 2 ? 0.38 : -0.10);
+      if (ring === 3 && dy > 0.72 && Math.abs(dx) < 0.45) continue;  // forehead stays clear
+      const flow = dy < -0.3 ? 1.45 : dy < 0.25 ? 1.15 : 0.85;       // longer flowing down/sides
+      const mat = maneMats[(i + ring) % 4];
+      tuft(maneG, mat, dx * r, dy * r * 1.08, z, 0.085, len * flow, dx * 0.75, dy - 0.55);
     }
   });
-  // Mane bib flowing onto chest + back fall (gameplay back view).
+  // Side falls flowing onto shoulders/chest + back fall (gameplay back view).
   [-1, 1].forEach((s) => {
-    for (let i = 0; i < 4; i++) {
-      lock(maneG, i % 2 ? maneLight : maneMat, s * (0.19 + i * 0.04), -0.34 - i * 0.06, 0.02 - i * 0.05,
-        0.15, 0.38 - i * 0.04, Math.PI + s * 0.20, 0.12);
+    for (let i = 0; i < 5; i++) {
+      tuft(maneG, maneMats[i % 4], s * (0.30 - i * 0.012), -0.30 - i * 0.13, 0.02 - i * 0.035,
+        0.095, 0.17, s * 0.30, -1);
+      tuft(maneG, maneMats[(i + 2) % 4], s * (0.24 - i * 0.015), -0.34 - i * 0.12, -0.16,
+        0.09, 0.16, s * 0.22, -1);
     }
-    lock(maneG, maneShade, s * 0.25, -0.36, -0.20, 0.16, 0.42, Math.PI + s * 0.12, -0.18);
+    tuft(maneG, maneMats[0], s * 0.20, -0.52, 0.10, 0.085, 0.17, s * 0.35, -1); // chest-side wisps
   });
-  lock(maneG, maneMat, 0, -0.42, -0.26, 0.18, 0.46, Math.PI, -0.22);
+  for (let i = 0; i < 4; i++) tuft(maneG, maneMats[i % 4], (i - 1.5) * 0.13, -0.48 - (i % 2) * 0.10, -0.22, 0.10, 0.19, (i - 1.5) * 0.25, -1);
 
-  /* ---- Four muscular legs ---- */
-  const mkPaw = (mid, big) => {
-    orb(mid, pawMat, 0, -0.375, 0.045, big ? 0.095 : 0.085, 0.055, big ? 0.13 : 0.12);
-    [-0.05, 0, 0.05].forEach((dx) => {
-      orb(mid, furLight, dx, -0.385, 0.14, 0.030, 0.038, 0.045);    // toes
-      const claw = new THREE.Mesh(lockGeo, clawM);
-      claw.position.set(dx, -0.40, 0.20); claw.scale.set(0.035, 0.07, 0.03);
-      claw.rotation.x = 1.9; mid.add(claw);                          // claw hint
-    });
+  /* ---- arms: suit sleeves, paw hands, gold watch (left wrist) ---- */
+  const mkArm = (side) => {
+    const sh = new THREE.Group(); sh.position.set(side * 0.335, 0.56, 0); torso.add(sh);
+    orb(sh, jacketM, 0, -0.06, 0, 0.105, 0.16, 0.11);                // upper-arm sleeve muscle
+    sh.add(cyl(0.088, 0.072, 0.34, jacketM, 0, -0.17, 0, 10));
+    const el = new THREE.Group(); el.position.y = -0.34; sh.add(el);
+    orb(el, jacketM, 0, -0.01, 0, 0.072, 0.075, 0.075);              // elbow
+    el.add(cyl(0.070, 0.058, 0.30, jacketM, 0, -0.15, 0, 10));       // forearm sleeve
+    el.add(cyl(0.062, 0.062, 0.055, shirtM, 0, -0.315, 0, 10));      // shirt cuff
+    orb(el, gold, side * 0.055, -0.30, 0.045, 0.016, 0.016, 0.012);  // cufflink
+    if (side < 0) {                                                   // gold watch, left wrist
+      const watch = new THREE.Mesh(cachedGeo('watch', () => new THREE.TorusGeometry(0.066, 0.018, 7, 18)), gold);
+      watch.rotation.x = Math.PI / 2; watch.position.y = -0.27; el.add(watch);
+      orb(el, dark, 0, -0.27, 0.068, 0.034, 0.034, 0.016);           // watch face
+      orb(el, gold, 0, -0.27, 0.082, 0.020, 0.020, 0.008);
+    }
+    const paw = new THREE.Group(); paw.position.y = -0.36; el.add(paw);
+    orb(paw, fur, 0, -0.045, 0.01, 0.068, 0.085, 0.062);             // paw hand
+    [-0.04, 0, 0.04].forEach((dx) => orb(paw, furLight, dx, -0.125, 0.025, 0.024, 0.038, 0.028)); // fingers
+    orb(paw, fur, side * -0.062, -0.07, 0.035, 0.026, 0.045, 0.026); // thumb
+    orb(paw, gold, 0.04, -0.105, 0.045, 0.020, 0.014, 0.014);        // gold ring
+    return { sh, el };
   };
-  const mkFrontLeg = (side) => {
-    const joint = new THREE.Group(); joint.position.set(side * 0.20, -0.16, 0.14); torso.add(joint);
-    orb(joint, fur, 0, -0.10, 0, 0.115, 0.20, 0.13);                // upper arm muscle
-    const up = cyl(0.085, 0.062, 0.36, fur, 0, -0.18, 0, 10); joint.add(up);
-    const mid = new THREE.Group(); mid.position.y = -0.36; joint.add(mid);
-    orb(mid, fur, 0, -0.02, 0, 0.068, 0.075, 0.075);                // knee
-    mid.add(cyl(0.058, 0.048, 0.30, furLight, 0, -0.16, 0, 10));    // cannon
-    lock(mid, maneLight, 0, -0.20, -0.055, 0.07, 0.16, Math.PI, -0.3); // fetlock tuft
-    mkPaw(mid, false);
-    return { hip: joint, knee: mid };
+  runner.parts.armL = mkArm(-1); runner.parts.armR = mkArm(1);
+
+  /* ---- legs: white trousers, white shoes with gold buckle ---- */
+  const mkLeg = (side) => {
+    const hip = new THREE.Group(); hip.position.set(side * 0.145, -0.04, 0); hips.add(hip);
+    orb(hip, pantsM, 0, -0.16, 0, 0.125, 0.24, 0.13);                // thigh
+    hip.add(cyl(0.108, 0.082, 0.46, pantsM, 0, -0.23, 0, 10));
+    hip.add(box(0.018, 0.40, 0.02, waistM, 0, -0.23, 0.105, false)); // trouser crease
+    const knee = new THREE.Group(); knee.position.y = -0.46; hip.add(knee);
+    orb(knee, pantsM, 0, -0.02, 0.01, 0.082, 0.09, 0.09);            // knee
+    knee.add(cyl(0.076, 0.060, 0.42, pantsM, 0, -0.21, 0, 10));      // shin
+    knee.add(box(0.016, 0.36, 0.018, waistM, 0, -0.21, 0.072, false));
+    knee.add(cyl(0.068, 0.072, 0.06, waistM, 0, -0.415, 0, 10));     // trouser cuff
+    // Shoe: rounded toe, heel, dark sole, gold buckle strap. Sole rests at y=0.
+    const shoe = new THREE.Group(); shoe.position.set(0, -0.492, 0.02); knee.add(shoe);
+    orb(shoe, shoeM, 0, 0.045, 0.055, 0.078, 0.052, 0.155);
+    orb(shoe, shoeM, 0, 0.075, -0.045, 0.072, 0.065, 0.085);
+    shoe.add(box(0.145, 0.032, 0.34, soleM, 0, 0.008, 0.045, false));
+    shoe.add(box(0.13, 0.045, 0.07, soleM, 0, 0.02, -0.10, false));  // heel
+    const strap = box(0.15, 0.028, 0.045, goldDark, 0, 0.095, 0.045, false); strap.rotation.x = -0.25; shoe.add(strap);
+    shoe.add(box(0.055, 0.035, 0.02, gold, 0, 0.105, 0.07, false));  // gold buckle
+    return { hip, knee };
   };
-  const mkBackLeg = (side) => {
-    const joint = new THREE.Group(); joint.position.set(side * 0.22, -0.14, -0.44); hips.add(joint);
-    orb(joint, fur, 0, -0.13, 0.02, 0.145, 0.24, 0.17);             // big thigh
-    const up = cyl(0.105, 0.062, 0.38, fur, 0, -0.19, 0.01, 10); up.rotation.x = -0.12; joint.add(up);
-    const mid = new THREE.Group(); mid.position.set(0, -0.38, -0.03); joint.add(mid);
-    orb(mid, fur, 0, -0.02, -0.02, 0.065, 0.075, 0.08);             // hock
-    const low = cyl(0.055, 0.046, 0.28, furLight, 0, -0.14, 0.015, 10); low.rotation.x = 0.10; mid.add(low);
-    lock(mid, maneLight, 0, -0.18, -0.05, 0.07, 0.15, Math.PI, -0.3);
-    mkPaw(mid, true);
-    return { hip: joint, knee: mid };
-  };
-  runner.parts.legFL = mkFrontLeg(-1); runner.parts.legFR = mkFrontLeg(1);
-  runner.parts.legBL = mkBackLeg(-1); runner.parts.legBR = mkBackLeg(1);
-  // Aliases so generic pose code paths never break.
-  runner.parts.armL = runner.parts.legFL; runner.parts.armR = runner.parts.legFR;
-  runner.parts.legL = runner.parts.legBL; runner.parts.legR = runner.parts.legBR;
+  runner.parts.legL = mkLeg(-1); runner.parts.legR = mkLeg(1);
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
   const shadowBlob = new THREE.Mesh(cachedGeo('blob', () => new THREE.CircleGeometry(0.42, 14)),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
-  shadowBlob.rotation.x = -Math.PI / 2; shadowBlob.position.y = 0.02; shadowBlob.scale.set(1, 1.7, 1);
+  shadowBlob.rotation.x = -Math.PI / 2; shadowBlob.position.y = 0.02; shadowBlob.scale.set(1, 1.15, 1);
   runner.blob = shadowBlob; scene.add(shadowBlob);
   bake(g);
   scene.add(g);
@@ -738,7 +783,7 @@ function buildOfficer() {
 }
 function poseIdle(parts, t, isOfficer) {
   const br = Math.sin(t * 2.2) * 0.03;
-  parts.hips.position.y = (isOfficer ? 1.02 : 0.80) + br;
+  parts.hips.position.y = (isOfficer ? 1.02 : 1.00) + br;
   parts.torso.rotation.x = 0.03;
   if (isOfficer) {
     // impatient: foot tapping, one hand on hip, other pointing/wagging
@@ -753,64 +798,66 @@ function poseIdle(parts, t, isOfficer) {
   }
 }
 function poseLionExtras(parts, t, energy) {
-  // Mane sway, tail wave, ear bounce (hero only; officer has no such parts).
+  // Fluffy mane bounce, gold-chain bounce, tail sway, ear bounce (hero only).
   if (parts.mane) {
-    parts.mane.rotation.z = Math.sin(t * 6.1) * 0.045 * energy;
-    parts.mane.rotation.x = Math.sin(t * 4.7 + 0.7) * 0.04 * energy - 0.03 * energy;
-    parts.mane.position.y = Math.abs(Math.sin(t * 6.1)) * 0.016 * energy;
+    parts.mane.rotation.z = Math.sin(t * 6.1) * 0.035 * energy;
+    parts.mane.rotation.x = Math.sin(t * 4.7 + 0.7) * 0.05 * energy - 0.02 * energy;
+    parts.mane.position.y = 0.14 + Math.abs(Math.sin(t * 6.1)) * 0.018 * energy;
+  }
+  if (parts.chains) {
+    parts.chains.position.y = 0.66 + Math.abs(Math.sin(t * 6.1 + 0.5)) * 0.020 * energy;
+    parts.chains.rotation.x = Math.sin(t * 6.1 + 0.9) * 0.10 * energy;
+    parts.chains.rotation.z = Math.sin(t * 3.05) * 0.05 * energy;
   }
   if (parts.tail) {
-    parts.tail.rotation.y = Math.sin(t * 3.9) * 0.34 * energy;
-    parts.tail.rotation.x = -0.55 * energy + Math.sin(t * 5.3) * 0.10 * energy;
-    parts.tailMid.rotation.y = Math.sin(t * 3.9 - 0.8) * 0.42 * energy;
-    parts.tailEnd.rotation.y = Math.sin(t * 3.9 - 1.6) * 0.48 * energy;
+    parts.tail.rotation.y = Math.sin(t * 3.9) * 0.38 * energy;
+    parts.tail.rotation.x = -0.35 * energy + Math.sin(t * 5.3) * 0.10 * energy;
+    parts.tailMid.rotation.y = Math.sin(t * 3.9 - 0.8) * 0.45 * energy;
+    parts.tailEnd.rotation.y = Math.sin(t * 3.9 - 1.6) * 0.50 * energy;
   }
   if (parts.ears) parts.ears.forEach((e, i) => {
-    e.rotation.z = (i ? -1 : 1) * (0.06 + Math.max(0, Math.sin(t * 6.1 + i)) * 0.10 * energy);
-    e.rotation.x = -0.18 * energy;
+    e.rotation.z = (i ? -1 : 1) * (0.05 + Math.max(0, Math.sin(t * 6.1 + i)) * 0.08 * energy);
+    e.rotation.x = -0.12 * energy;
   });
 }
-// Quadruped gallop: front pair and back pair in offset phases, spine flex,
-// body bounce/pitch, head counter-bob. phase advances with speed.
-function poseLionGallop(p, phase, amp) {
+// Upright human-like run: opposite arm/leg swing, knee + elbow bend, hip and
+// torso counter-twist, forward lean, head bob. Feet strike near ground each stride.
+function poseLionRun(p, phase, amp) {
   const s = Math.sin(phase), c = Math.cos(phase);
-  const leg = (L, ph, front) => {
-    const a = Math.sin(ph), b = Math.cos(ph);
-    L.hip.rotation.x = -a * (front ? 0.78 : 0.85) * amp;                    // swing fwd/back
-    L.knee.rotation.x = front
-      ? (0.12 + Math.max(0, b) * 0.95 + Math.max(0, -a) * 0.35) * amp        // front knee folds back
-      : (-0.10 - Math.max(0, -b) * 0.75 - Math.max(0, a) * 0.30) * amp;      // hock folds forward
-    L.hip.rotation.z = 0;
-  };
-  leg(p.legFL, phase, true);
-  leg(p.legFR, phase + 0.45, true);
-  leg(p.legBL, phase + Math.PI + 0.35, false);
-  leg(p.legBR, phase + Math.PI + 0.80, false);
-  // Suspension + gather: body rises when legs tuck, pitches with stride.
-  p.hips.position.y = 0.80 + Math.sin(phase + 0.9) * 0.075 * amp + Math.max(0, s) * 0.03 * amp;
-  p.hips.rotation.x = Math.sin(phase + 0.6) * 0.10 * amp;
-  p.hips.rotation.y = Math.sin(phase) * 0.03 * amp;
-  p.hips.rotation.z = Math.cos(phase) * 0.025 * amp;
-  p.torso.rotation.x = Math.sin(phase + 0.6 + Math.PI) * 0.09 * amp;        // spine flex counter
-  p.torso.rotation.y = Math.sin(phase) * 0.02 * amp;
-  p.head.rotation.x = Math.sin(phase + 1.4) * 0.10 * amp - 0.04;
-  p.head.rotation.z = Math.cos(phase) * 0.03 * amp;
+  p.legL.hip.rotation.x = s * 0.95 * amp; p.legR.hip.rotation.x = -s * 0.95 * amp;
+  p.legL.knee.rotation.x = (0.16 + Math.max(0, -s) * 1.25 + Math.max(0, c) * 0.30) * amp;
+  p.legR.knee.rotation.x = (0.16 + Math.max(0, s) * 1.25 + Math.max(0, -c) * 0.30) * amp;
+  p.legL.hip.rotation.z = 0.03; p.legR.hip.rotation.z = -0.03;
+  p.armL.sh.rotation.x = -s * 0.92 * amp; p.armR.sh.rotation.x = s * 0.92 * amp;
+  p.armL.sh.rotation.z = 0.16 + Math.max(0, s) * 0.07;
+  p.armR.sh.rotation.z = -0.16 - Math.max(0, -s) * 0.07;
+  p.armL.el.rotation.x = -1.05 - Math.max(0, -s) * 0.42;
+  p.armR.el.rotation.x = -1.05 - Math.max(0, s) * 0.42;
+  p.hips.position.y = 1.00 + Math.abs(c) * 0.095 * amp;
+  p.hips.position.x = 0;
+  p.hips.rotation.set(0.05, s * 0.11 * amp, c * 0.045 * amp);
+  p.torso.rotation.set(0.16, -s * 0.15 * amp, 0);
+  p.torso.scale.set(1, 1, 1);
+  p.head.rotation.x = Math.sin(phase * 2) * 0.045 - 0.06;
+  p.head.rotation.z = c * 0.04 * amp;
 }
 function poseLionIdle(p, t) {
+  // Reference standing pose: upright, arms relaxed at sides, proud head.
   const br = Math.sin(t * 2.0);
-  p.hips.position.y = 0.80 + br * 0.012;
-  p.hips.rotation.set(0, Math.sin(t * 0.7) * 0.05, 0);
-  p.torso.rotation.x = br * 0.02;
-  p.torso.scale.set(1 + br * 0.015, 1, 1);                                   // breathing chest
-  const paw = Math.max(0, Math.sin(t * 1.4)) ** 3;                           // occasional paw lift
-  p.legFL.hip.rotation.x = -paw * 0.35; p.legFL.knee.rotation.x = paw * 0.7;
-  p.legFR.hip.rotation.x = 0.03; p.legFR.knee.rotation.x = 0.05;
-  p.legBL.hip.rotation.x = -0.04; p.legBL.knee.rotation.x = 0.10;
-  p.legBR.hip.rotation.x = 0.05; p.legBR.knee.rotation.x = 0.06;
-  p.head.rotation.y = Math.sin(t * 0.55) * 0.28;                             // looking around
-  p.head.rotation.x = Math.sin(t * 0.9) * 0.06 - 0.02;
-  p.head.rotation.z = Math.sin(t * 1.1) * 0.05;
-  poseLionExtras(p, t, 0.35);
+  p.hips.position.y = 1.00 + br * 0.008;
+  p.hips.position.x = Math.sin(t * 0.7) * 0.018;                     // gentle weight shift
+  p.hips.rotation.set(0, Math.sin(t * 0.7) * 0.04, Math.sin(t * 0.7) * 0.02);
+  p.torso.rotation.x = br * 0.015 - 0.01;
+  p.torso.rotation.y = Math.sin(t * 0.7) * -0.03;
+  p.torso.scale.set(1 + br * 0.014, 1, 1);                           // breathing chest
+  p.legL.hip.rotation.set(0.03, 0, 0.045); p.legL.knee.rotation.x = 0.04;
+  p.legR.hip.rotation.set(-0.03, 0, -0.045); p.legR.knee.rotation.x = 0.05;
+  p.armL.sh.rotation.set(Math.sin(t * 2.0) * 0.04, 0, 0.13); p.armL.el.rotation.x = -0.16;
+  p.armR.sh.rotation.set(Math.sin(t * 2.0 + Math.PI) * 0.04, 0, -0.13); p.armR.el.rotation.x = -0.16;
+  p.head.rotation.y = Math.sin(t * 0.55) * 0.22;                     // looking around
+  p.head.rotation.x = Math.sin(t * 0.9) * 0.04 - 0.02;
+  p.head.rotation.z = Math.sin(t * 1.1) * 0.035;
+  poseLionExtras(p, t, 0.30);
 }
 function poseRun(parts, phase, amp, hipsY) {
   const s = Math.sin(phase), c = Math.cos(phase);
@@ -1870,7 +1917,7 @@ function animateRunner(dt, t) {
   runner.group.position.set(G.x, G.y, G.z);
   runner.blob.position.set(G.x, (G._ground || 0) + 0.03, G.z);
   const blobScale = clamp(1 - G.y * 0.12, 0.45, 1);
-  runner.blob.scale.set(blobScale, blobScale * 1.7, 1);
+  runner.blob.scale.set(blobScale, blobScale * 1.15, 1);
   runner.blob.material.opacity = 0.32 * blobScale;
   if (G.squash > 0) G.squash -= dt * 2.4;
   const sq = 1 - Math.max(0, G.squash) * 0.55;
@@ -1894,18 +1941,18 @@ function animateRunner(dt, t) {
     return;
   }
   if (G.state === 'caught' || G.state === 'gameover') {
-    // Lion crouches low, head turned back at the officer, ears flat, tail down.
+    // Caught: stumbles to a stop, arms out for balance, head turned to officer.
     runner.group.rotation.y = lerp(runner.group.rotation.y, 0.55, clamp(dt * 6, 0, 1));
-    runner.group.rotation.x = lerp(runner.group.rotation.x, 0.10, clamp(dt * 8, 0, 1));
-    p.hips.position.y = 0.58; p.hips.rotation.set(0.06, 0, 0.05);
-    p.torso.rotation.x = -0.10;
-    p.legFL.hip.rotation.x = 0.55; p.legFL.knee.rotation.x = 0.85;
-    p.legFR.hip.rotation.x = -0.30; p.legFR.knee.rotation.x = 0.45;
-    p.legBL.hip.rotation.x = -0.55; p.legBL.knee.rotation.x = -0.55;
-    p.legBR.hip.rotation.x = 0.35; p.legBR.knee.rotation.x = -0.35;
-    p.head.rotation.y = 0.85; p.head.rotation.x = 0.18;
+    runner.group.rotation.x = lerp(runner.group.rotation.x, 0.06, clamp(dt * 8, 0, 1));
+    p.hips.position.y = 0.82; p.hips.position.x = 0; p.hips.rotation.set(0.10, 0.15, 0.06);
+    p.torso.rotation.x = 0.22; p.torso.scale.set(1, 1, 1);
+    p.legL.hip.rotation.x = -0.55; p.legL.knee.rotation.x = 0.85;
+    p.legR.hip.rotation.x = 0.45; p.legR.knee.rotation.x = 0.55;
+    p.armL.sh.rotation.set(-0.7, 0, 0.85); p.armL.el.rotation.x = -0.5;
+    p.armR.sh.rotation.set(0.55, 0, -0.85); p.armR.el.rotation.x = -0.7;
+    p.head.rotation.y = 0.80; p.head.rotation.x = 0.14;
     poseLionExtras(p, t, 0.18);
-    if (p.ears) p.ears.forEach((e, i) => { e.rotation.x = 0.55; e.rotation.z = (i ? -1 : 1) * 0.35; });
+    if (p.ears) p.ears.forEach((e, i) => { e.rotation.x = 0.45; e.rotation.z = (i ? -1 : 1) * 0.30; });
     return;
   }
   runner.group.rotation.x = 0;
@@ -1914,42 +1961,42 @@ function animateRunner(dt, t) {
   runner.group.rotation.y = G.lean * 0.7 + (G.turnT > 0 ? Math.PI * (G.turnT / 0.38) : 0);
   runner.group.rotation.z = G.lean;
   if (sliding) {
-    // Duck/slide: body low, front legs stretched forward, back legs trailing, head down.
-    p.hips.position.y = 0.46; p.hips.rotation.x = 0.10;
-    p.torso.rotation.x = -0.06;
-    p.legFL.hip.rotation.x = -1.05; p.legFL.knee.rotation.x = 0.25;
-    p.legFR.hip.rotation.x = -0.90; p.legFR.knee.rotation.x = 0.45;
-    p.legBL.hip.rotation.x = 0.85; p.legBL.knee.rotation.x = -0.25;
-    p.legBR.hip.rotation.x = 0.70; p.legBR.knee.rotation.x = -0.45;
-    p.head.rotation.x = 0.30; poseLionExtras(p, t, 0.85);
+    // Slide: leans back low, legs stretched forward, arms trailing.
+    p.hips.position.y = 0.52; p.hips.position.x = 0; p.hips.rotation.x = -0.12;
+    p.torso.rotation.x = -0.52;
+    p.legL.hip.rotation.x = -1.25; p.legL.knee.rotation.x = 0.28;
+    p.legR.hip.rotation.x = -1.05; p.legR.knee.rotation.x = 0.48;
+    p.armL.sh.rotation.set(0.75, 0, 0.35); p.armL.el.rotation.x = -0.35;
+    p.armR.sh.rotation.set(0.60, 0, -0.35); p.armR.el.rotation.x = -0.55;
+    p.head.rotation.x = 0.34; poseLionExtras(p, t, 0.85);
     if (Math.random() < 0.5) burst(G.x, G.y + 0.12, G.z - 0.4, 2, 0xffcc88, 1.4, 1.2);
   } else if (!G.grounded) {
-    // Leap: front legs tucked then reaching, back legs extended, spine arched.
+    // Jump: one knee drives up, other leg trails, arms reach up.
     const up = G.vy > 0;
-    p.hips.position.y = 0.84; p.hips.rotation.x = up ? -0.16 : 0.14;
-    p.torso.rotation.x = up ? 0.10 : -0.08;
-    p.legFL.hip.rotation.x = up ? -0.95 : -0.55; p.legFL.knee.rotation.x = up ? 1.25 : 0.45;
-    p.legFR.hip.rotation.x = up ? -0.75 : -0.40; p.legFR.knee.rotation.x = up ? 1.05 : 0.60;
-    p.legBL.hip.rotation.x = up ? 0.85 : 0.45; p.legBL.knee.rotation.x = up ? -0.35 : -0.70;
-    p.legBR.hip.rotation.x = up ? 0.65 : 0.30; p.legBR.knee.rotation.x = up ? -0.55 : -0.85;
-    p.head.rotation.x = up ? -0.22 : 0.16; poseLionExtras(p, t, 1.2);
+    p.hips.position.y = 1.02; p.hips.position.x = 0; p.hips.rotation.x = up ? -0.06 : 0.08;
+    p.torso.rotation.x = up ? 0.02 : 0.14;
+    p.legL.hip.rotation.x = up ? -1.05 : -0.65; p.legL.knee.rotation.x = up ? 1.35 : 0.70;
+    p.legR.hip.rotation.x = up ? 0.55 : 0.30; p.legR.knee.rotation.x = up ? 0.85 : 1.05;
+    p.armL.sh.rotation.set(up ? -2.45 : -1.85, 0, 0.30); p.armL.el.rotation.x = -0.45;
+    p.armR.sh.rotation.set(up ? -1.75 : -2.25, 0, -0.30); p.armR.el.rotation.x = -0.65;
+    p.head.rotation.x = up ? -0.20 : 0.12; poseLionExtras(p, t, 1.2);
   } else {
     G.runPhase += dt * (6.5 + G.speed * 0.55);
-    poseLionGallop(p, G.runPhase, 1.0);
+    poseLionRun(p, G.runPhase, 1.0);
     poseLionExtras(p, G.runPhase * 0.55, 1.0);
     p.head.rotation.y = G.lean * -0.7;
   }
   if (G.state === 'playing') p.head.rotation.y = G.lean * -0.8;
   runner.group.visible = !(G.invuln > 0 && Math.floor(t * 14) % 2 === 0);
   if (G.jet > 0) {
-    // Flying gallop paddle.
+    // Jetpack flight: body tilted forward, legs trailing, arms swept back.
     const ph = t * 11;
-    p.hips.position.y = 0.82 + Math.sin(ph) * 0.05; p.hips.rotation.x = -0.08;
-    p.torso.rotation.x = 0.05;
-    p.legFL.hip.rotation.x = Math.sin(ph) * 0.7; p.legFL.knee.rotation.x = 0.6 + Math.max(0, Math.cos(ph)) * 0.6;
-    p.legFR.hip.rotation.x = Math.sin(ph + Math.PI) * 0.7; p.legFR.knee.rotation.x = 0.6 + Math.max(0, -Math.cos(ph)) * 0.6;
-    p.legBL.hip.rotation.x = Math.sin(ph + Math.PI) * 0.75; p.legBL.knee.rotation.x = -0.5;
-    p.legBR.hip.rotation.x = Math.sin(ph) * 0.75; p.legBR.knee.rotation.x = -0.5;
+    p.hips.position.y = 1.00 + Math.sin(ph) * 0.04; p.hips.position.x = 0; p.hips.rotation.x = 0.10;
+    p.torso.rotation.x = 0.30;
+    p.legL.hip.rotation.x = 0.45 + Math.sin(ph) * 0.22; p.legL.knee.rotation.x = 0.55;
+    p.legR.hip.rotation.x = 0.60 + Math.sin(ph + Math.PI) * 0.22; p.legR.knee.rotation.x = 0.70;
+    p.armL.sh.rotation.set(0.65, 0, 0.45); p.armL.el.rotation.x = -0.30;
+    p.armR.sh.rotation.set(0.65, 0, -0.45); p.armR.el.rotation.x = -0.30;
     poseLionExtras(p, t, 1.1);
   }
 }
@@ -2046,7 +2093,7 @@ async function boot() {
       world = createWorld({ MAT, TEX, makeTex, stdMat, shared, cachedGeo, glowSprite, rand, pick, PHONE, LANES, lampGlows, signalMats });
     }],
     ['Warming up Sheru Bhai…', () => { buildRunner(); buildOfficer();
-      backpack = world.buildBackpack(); backpack.position.set(0, 0.40, -0.18); backpack.visible = false; runner.parts.torso.add(backpack); }],
+      backpack = world.buildBackpack(); backpack.position.set(0, 0.38, -0.36); backpack.visible = false; runner.parts.torso.add(backpack); }],
     ['Taiyari ho rahi hai…', () => { applyQuality(); prewarm(); }],
     ['Tuning lights…', () => { applyDistrictTheme(0); applyQuality(); onResize(); wireButtons(); resetRun(); }],
   ];
