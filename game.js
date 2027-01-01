@@ -1572,7 +1572,7 @@ const G = {
   sliding: 0, grounded: true, runPhase: 0, squash: 0, lean: 0,
   score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
   magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0,
-  revived: false, shake: 0, slowmo: 0, menuAngle: 0, intro: 0, chase: 0, catchT: 0, officerPhase: 0, buffered: null, bufferedAt: 0,
+  revived: false, shake: 0, slowmo: 0, menuAngle: 0, intro: 0, chase: 0, catchT: 0, officerPhase: 0, inputQueue: [], coyote: 0, fastFall: false,
   fallSide: 1, stumbleT: 0, recoverT: 0,
   nearMissChain: 0, hintStep: 0, runTime: 0,
 };
@@ -1776,7 +1776,7 @@ function givePower(id) {
   if (id === 'jet') startJet();
 }
 function startJet() {
-  G.jet = JET_TIME; G.sliding = 0; G.buffered = null; G.grounded = false; G.vy = 0;
+  G.jet = JET_TIME; G.sliding = 0; G.inputQueue.length = 0; G.fastFall = false; G.grounded = false; G.vy = 0;
   // hawa mein sikkon ki line, lane badal-badal kar
   let lane = G.lane;
   const end = G.z + G.speed * (JET_TIME - 1);
@@ -2215,7 +2215,7 @@ function resetRun() {
     score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
     magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0, revived: false,
     shake: 0, slowmo: 0, nearMissChain: 0, hintStep: 0, runTime: 0, intro: 0,
-    bankedCoins: 0, bankedDistance: 0, chase: 0, catchT: 0, buffered: null, fallSide: 1, stumbleT: 0, recoverT: 0, _fallImpact: false, _caughtBanner: false,
+    bankedCoins: 0, bankedDistance: 0, chase: 0, catchT: 0, inputQueue: [], coyote: 0, fastFall: false, fallSide: 1, stumbleT: 0, recoverT: 0, _fallImpact: false, _caughtBanner: false,
   });
   runner.group.rotation.set(0, 0, 0); runner.group.scale.setScalar(1); runner.group.visible = true;
   layTrack();
@@ -2334,37 +2334,67 @@ function crash() {
 }
 
 /* ---------------- input: screen swipe only (+ keyboard/mouse on desktop) ---------------- */
-function queueAction(fn) { G.buffered = fn; G.bufferedAt = performance.now(); }
+// Small FIFO buffer (150ms): jump/slide pressed just before landing fire the
+// instant Sheru touches ground; quick successive inputs are never dropped.
+const BUFFER_MS = 150;
+function queueAction(action) {
+  const now = performance.now(), q = G.inputQueue;
+  while (q.length && now - q[0].at > BUFFER_MS) q.shift();
+  if (q.length && q[q.length - 1].action === action) { q[q.length - 1].at = now; return; }
+  if (q.length >= 3) q.shift();
+  q.push({ action, at: now });
+}
+function processBuffered() {
+  const q = G.inputQueue;
+  if (!q.length) return;
+  if (G.state !== 'playing' || G.jet > 0) { q.length = 0; return; }
+  const now = performance.now();
+  // A fast-fall slide stays armed until landing, however long the fall is.
+  if (!G.grounded && G.fastFall) for (const e of q) if (e.action === 'slide') e.at = now;
+  while (q.length && now - q[0].at > BUFFER_MS) q.shift();
+  if (!q.length || !G.grounded) return;
+  const action = q.shift().action; // one action per landing; next fires next step
+  if (action === 'jump') doJump(); else doSlide();
+}
 function moveLane(dir) {
   if (G.state !== 'playing') return;
   const nl = clamp(G.lane - dir, 0, 2); // screen ka right = -x
   if (nl !== G.lane) {
+    // Retarget from the CURRENT x, so a second swipe mid-lane-change chains
+    // straight into the next lane instead of waiting for the first to finish.
     G.lane = nl; G.laneFromX = G.x; G.laneT = 0;
-    G.laneDur = clamp(3.4 / (22 + G.speed * 0.45), 0.10, 0.18);
+    const dist = Math.abs(LANES[nl] - G.x);
+    G.laneDur = clamp(3.2 / (24 + G.speed * 0.5), 0.09, 0.16) * clamp(dist / 2.3, 0.45, 1.5);
     AudioSys.lane(); if (G.hintStep === 0) { G.hintStep = 1; showHint(); }
   }
 }
 function doJump() {
   G._grav = 26 * (1 + clamp((G.speed - 22) / 55, 0, 0.6)); G.vy = (G.sneakers > 0 ? 13.4 : 11.2) * Math.sqrt(G._grav / 26);
-  G.grounded = false; G.sliding = 0;
+  G.grounded = false; G.sliding = 0; G.coyote = 0; G.fastFall = false; // jump cancels slide
   save.stats.jumps++; AudioSys.jump();
   burst(G.x, G.y + 0.1, G.z, 8, 0xcfd8e3, 1.1, 1.2);
   if (G.hintStep === 1) { G.hintStep = 2; showHint(); }
 }
 function jump() {
   if (G.state !== 'playing' || G.jet > 0) return;
-  if (G.grounded) doJump(); else queueAction(doJump); // buffered: fires on landing
+  if (G.grounded || G.coyote > 0) doJump(); else queueAction('jump');
 }
-function slide() {
-  if (G.state !== 'playing' || G.jet > 0) return;
-  if (!G.grounded) G.vy = Math.min(G.vy, -16);
+function doSlide() {
   if (G.sliding <= 0) { save.stats.slides++; AudioSys.slide(); }
   G.sliding = 0.78;
   if (G.hintStep >= 2 && !save.tutorialDone) { save.tutorialDone = true; persist(); hide('hint'); }
 }
+function slide() {
+  if (G.state !== 'playing' || G.jet > 0) return;
+  if (!G.grounded) { // fast-fall, then slide the moment he lands
+    G.vy = Math.min(G.vy, -20); G.fastFall = true; queueAction('slide'); return;
+  }
+  doSlide();
+}
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' '].includes(k)) e.preventDefault();
+  if (e.repeat) return; // held key must not machine-gun actions
   AudioSys.init();
   if (k === 'arrowleft' || k === 'a') moveLane(-1);
   else if (k === 'arrowright' || k === 'd') moveLane(1);
@@ -2373,24 +2403,32 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'p' || k === 'escape') { if (G.state === 'paused') resumeGame(); else pauseGame(); }
   else if (k === 'enter' && G.state === 'menu') startRun();
 });
-// Swipe anywhere on the screen; triggers the moment the threshold is crossed,
-// and re-arms so one long drag can chain multiple moves. No on-screen buttons.
-let swipeStart = null;
+// Swipe anywhere: fires on MOVE the moment 14px is crossed (not on release),
+// direction-locked by dominant axis, then re-arms from the trigger point so
+// one continuous drag can chain left->jump->right without lifting the finger,
+// while each 14px segment still produces exactly one action (no double-fire).
+const SWIPE_PX = 14;
+let swipe = null; // { id, x, y } of the active pointer segment origin
 document.addEventListener('pointerdown', (e) => {
   AudioSys.init();
-  if (e.target.closest('button, .panel, select, input')) { swipeStart = null; return; }
-  swipeStart = { x: e.clientX, y: e.clientY };
+  if (swipe || !e.isPrimary) return; // one finger drives; ignore extra touches
+  if (e.target.closest('button, .panel, select, input')) return;
+  swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
 }, { passive: true });
 document.addEventListener('pointermove', (e) => {
-  if (!swipeStart || G.state !== 'playing') return;
-  const dx = e.clientX - swipeStart.x, dy = e.clientY - swipeStart.y;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return;
-  if (Math.abs(dx) > Math.abs(dy)) moveLane(dx > 0 ? 1 : -1);
-  else if (dy < 0) jump(); else slide();
-  swipeStart = null; // ek swipe = ek move
-}, { passive: true });
-document.addEventListener('pointerup', () => { swipeStart = null; }, { passive: true });
-document.addEventListener('pointercancel', () => { swipeStart = null; });
+  if (!swipe || e.pointerId !== swipe.id || G.state !== 'playing') return;
+  e.preventDefault(); // no scroll/refresh gesture stealing the swipe
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  if (Math.max(ax, ay) < SWIPE_PX) return;
+  if (ax > ay * 1.15) moveLane(dx > 0 ? 1 : -1);
+  else if (ay > ax * 1.15) { if (dy < 0) jump(); else slide(); }
+  else return; // ambiguous diagonal: wait a few px until direction is clear
+  swipe.x = e.clientX; swipe.y = e.clientY; // re-arm for the next chained move
+}, { passive: false });
+const endSwipe = (e) => { if (swipe && e.pointerId === swipe.id) swipe = null; };
+document.addEventListener('pointerup', endSwipe, { passive: true });
+document.addEventListener('pointercancel', endSwipe, { passive: true });
 // Tap anywhere on the menu (except buttons) to play.
 $('menu').addEventListener('click', (e) => {
   if (e.target.closest('button')) return;
@@ -2408,7 +2446,8 @@ function updateHUD() {
   setText('hud-distance', String(Math.floor(G.distance)));
   const d = DISTRICTS[G.district % DISTRICTS.length];
   setText('hud-district', 'District ' + (G.district + 1) + ' · ' + d.name);
-  $('district-fill').style.transform = 'scaleX(' + clamp((G.distance - G.districtStart) / d.goal, 0, 1) + ')';
+  const fill = Math.round(clamp((G.distance - G.districtStart) / d.goal, 0, 1) * 200) / 200;
+  if (hudCache.fill !== fill) { hudCache.fill = fill; $('district-fill').style.transform = 'scaleX(' + fill + ')'; }
   const chips = [];
   if (G.jet > 0) chips.push('🚀 ' + Math.ceil(G.jet) + 's');
   if (G.magnet > 0) chips.push('🧲 ' + Math.ceil(G.magnet) + 's');
@@ -2469,29 +2508,31 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     if (G.laneT < 1) {
       // Smoothstep lane change: gentle start/stop instead of linear snap.
       G.laneT = Math.min(1, (G.laneT || 0) + dt / (G.laneDur || 0.16));
-      const lt = G.laneT, le = lt * lt * (3 - 2 * lt);
+      const lt = G.laneT, le = 1 - Math.pow(1 - lt, 3); // ease-out: moves NOW, settles gently
       G.x = lerp(G.laneFromX ?? G.x, targetX, le);
     } else G.x = targetX;
     // Lean from lateral VELOCITY (per second), damped — the old per-frame
     // delta made lean depend on FPS and substep count (visible jitter).
     const latVel = dt > 0 ? (G.x - prevX) / dt : 0;
     G.lean = damp(G.lean, clamp(latVel * -0.042, -0.5, 0.5), 14, dt);
-    if (G.buffered && performance.now() - G.bufferedAt < 180 && G.grounded) { const fn = G.buffered; G.buffered = null; fn(); }
-    else if (G.buffered && performance.now() - G.bufferedAt >= 180) G.buffered = null;
     const ground = groundHeightAt(); G._ground = ground;
     if (G.jet > 0) {
       G.jet -= dt; G.y = damp(G.y, JET_Y, 3.5, dt); G.vy = 0; G.grounded = false;
       if (Math.random() < 0.6) burst(G.x, G.y + 0.7, G.z - 0.45, 2, 0xff9a3c, 0.4, 0.6);
       if (G.jet <= 0) { G.jet = 0; G.invuln = 2.5; } // aaram se utro
     } else if (!G.grounded || G.y > ground + 0.02) {
-      G.vy -= (G._grav || 26) * dt; G.y += G.vy * dt;
+      if (G.y > ground + 0.02) G.grounded = false; // ran off a roof/ramp edge
+      if (G.coyote > 0) G.coyote -= dt;
+      G.vy -= (G._grav || 26) * (G.fastFall && G.vy < 0 ? 1.8 : 1) * dt; G.y += G.vy * dt;
       if (G.y <= ground) {
         const hard = G.vy < -9;
-        G.y = ground; G.vy = 0; G.grounded = true; G.squash = hard ? 0.32 : 0.18;
+        G.y = ground; G.vy = 0; G.grounded = true; G.fastFall = false; G.squash = hard ? 0.32 : 0.18;
         burst(G.x, G.y + 0.08, G.z, 12, 0xcfd8e3, 1.4, 1.4);
         if (save.settings.shake && hard) G.shake = Math.max(G.shake, 0.22);
       }
     } else { G.y = ground; G.grounded = true; }
+    if (G.grounded) G.coyote = 0.09; // brief grace jump after leaving a roof/ramp
+    processBuffered(); // buffered jump/slide fire the same step he lands
     // district goal
     const d = DISTRICTS[G.district % DISTRICTS.length];
     if (G.distance - G.districtStart >= d.goal) districtClear();
@@ -2581,14 +2622,18 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     if (visual) { hudTimer -= frameDt; if (hudTimer <= 0) { hudTimer = 0.12; updateHUD(); } }
   }
   // debris physics (visual frame only)
-  if (visual && debris.length) debris = debris.filter((d) => {
-    d.life -= frameDt; d.vy -= 13 * frameDt;
-    d.mesh.position.x += d.vx * frameDt; d.mesh.position.y += d.vy * frameDt; d.mesh.position.z += d.vz * frameDt;
-    d.mesh.rotation.x += d.rot * frameDt; d.mesh.rotation.y += d.rot * 0.7 * frameDt;
-    if (d.mesh.position.y < 0.2) { d.mesh.position.y = 0.2; d.vy *= -0.35; }
-    if (d.life <= 0) { scene.remove(d.mesh); debrisFree.push(d.mesh); return false; }
-    return true;
-  });
+  if (visual && debris.length) {
+    let w = 0;
+    for (let i = 0; i < debris.length; i++) {
+      const d = debris[i];
+      d.life -= frameDt; d.vy -= 13 * frameDt;
+      d.mesh.position.x += d.vx * frameDt; d.mesh.position.y += d.vy * frameDt; d.mesh.position.z += d.vz * frameDt;
+      d.mesh.rotation.x += d.rot * frameDt; d.mesh.rotation.y += d.rot * 0.7 * frameDt;
+      if (d.mesh.position.y < 0.2) { d.mesh.position.y = 0.2; d.vy *= -0.35; }
+      if (d.life <= 0) { scene.remove(d.mesh); debrisFree.push(d.mesh); } else debris[w++] = d;
+    }
+    debris.length = w;
+  }
   // recycle environment, follow with sky/sun (visual frame only)
   if (visual) recycleTrack();
   sky.position.z = G.z + 40;
