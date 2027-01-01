@@ -1007,6 +1007,15 @@ function clothBox(parent, item, x, y, z, w, h, d, colorOverride) {
   const m = box(w, h, d, clothMat(item, colorOverride), x, y, z, true);
   return clothAdd(parent, m);
 }
+// Vertical elliptical tube (constant radius) for waist/hem bands, where
+// ellipsoid shells taper and would let the original suit poke through.
+function clothTube(parent, item, x, y, z, rx, h, rz, colorOverride) {
+  const m = new THREE.Mesh(
+    cachedGeo('clothTube', () => new THREE.CylinderGeometry(1, 1, 1, 20)),
+    clothMat(item, colorOverride));
+  m.position.set(x, y, z); m.scale.set(rx, h, rz);
+  return clothAdd(parent, m);
+}
 // Cylinder along a limb bone (+Y = along limb), from y0, length len.
 function clothLimb(parent, item, radius, y0, len, colorOverride) {
   const m = new THREE.Mesh(
@@ -1028,8 +1037,14 @@ function applySheruClothes(equipped) {
   // ---- top ----
   const top = get('top');
   if (top && B.Chest) {
-    clothEllipsoid(B.Chest, top, 0, -0.01, 0.022, 0.272, 0.365, 0.218);
-    clothEllipsoid(B.Chest, top, 0, -0.30, 0.018, 0.252, 0.205, 0.202); // belly/hem over waistcoat
+    clothEllipsoid(B.Chest, top, 0, -0.03, 0.022, 0.285, 0.40, 0.230);
+    // Belly/hem: taller + wider and raised so it fully overlaps the chest
+    // shell above and the pants waistband below — no waistcoat band or
+    // buttons showing between shirt torso and hem.
+    clothEllipsoid(B.Chest, top, 0, -0.26, 0.020, 0.280, 0.260, 0.230);
+    // Constant-radius hem tube fills the taper zone at the waist; its flat
+    // bottom edge (world y≈0.83) sits over the pants waistband.
+    clothTube(B.Chest, top, 0, -0.20, 0.020, 0.265, 0.26, 0.215);
     clothEllipsoid(B.Chest, top, 0, 0.25, 0.012, 0.272, 0.145, 0.202); // shoulders
     const sleeveLen = top.style === 'tee' || top.style === 'jersey' ? 0.15
       : top.style === 'half' ? 0.20 : 0.26;
@@ -1040,18 +1055,24 @@ function applySheruClothes(equipped) {
     });
     if (top.style === 'hoodie') {
       clothEllipsoid(B.Chest, top, 0, 0.30, -0.15, 0.15, 0.13, 0.09);       // hood behind neck
-      clothBox(B.Chest, top, 0, -0.16, 0.205, 0.24, 0.14, 0.05);             // kangaroo pocket
+      clothBox(B.Chest, top, 0, -0.16, 0.240, 0.24, 0.14, 0.05);             // kangaroo pocket
     }
     if (top.style === 'full' || top.style === 'designer') {
-      for (let i = 0; i < 4; i++) clothEllipsoid(B.Chest, top, 0, 0.18 - i * 0.11, 0.235 - i * 0.010, 0.017, 0.017, 0.012, 0xf8fafc);
-      clothBox(B.Chest, top, -0.14, 0.10, 0.205, 0.10, 0.11, 0.035);         // chest pocket
+      for (let i = 0; i < 4; i++) clothEllipsoid(B.Chest, top, 0, 0.18 - i * 0.11, 0.258 - i * 0.006, 0.017, 0.017, 0.012, 0xf8fafc);
+      clothBox(B.Chest, top, -0.14, 0.10, 0.232, 0.10, 0.11, 0.035);         // chest pocket
     }
   }
   // ---- bottom ----
   const bot = get('bottom');
   if (bot && B.Hips) {
-    clothEllipsoid(B.Hips, bot, 0, -0.04, 0.015, 0.238, 0.195, 0.188);
     const shorts = bot.style === 'shorts' || bot.style === 'shortsCargo';
+    // Pelvis shell taller/wider, plus a constant-radius waistband tube so
+    // the original white trousers never show above the jeans, and a lower
+    // pelvis shell covering the crotch between the leg cylinders.
+    clothEllipsoid(B.Hips, bot, 0, -0.01, 0.015, 0.262, 0.225, 0.205);
+    clothTube(B.Hips, bot, 0, 0.02, 0.015, 0.258, 0.28, 0.202);
+    clothEllipsoid(B.Hips, bot, 0, shorts ? -0.10 : -0.14, 0.010,
+      0.235, shorts ? 0.135 : 0.170, 0.178); // crotch cover
     sides.forEach((sd, i) => {
       const sgn = i === 0 ? 1 : -1;
       if (B[sd + 'UpperLeg']) clothLimb(B[sd + 'UpperLeg'], bot, shorts ? 0.142 : 0.132, -0.03, shorts ? 0.26 : 0.40);
@@ -1059,7 +1080,7 @@ function applySheruClothes(equipped) {
       if ((bot.style === 'cargo' || bot.style === 'shortsCargo') && B[sd + 'UpperLeg'])
         clothBox(B[sd + 'UpperLeg'], bot, sgn * 0.138, 0.17, 0.02, 0.05, 0.14, 0.13);
     });
-    clothBox(B.Hips, bot, 0, 0.10, 0.185, 0.35, 0.05, 0.035, bot.color2 || 0x78350f); // belt
+    clothBox(B.Hips, bot, 0, 0.12, 0.205, 0.38, 0.05, 0.035, bot.color2 || 0x78350f); // belt on waistband
   }
   // ---- shoes ----
   const shoes = get('shoes');
@@ -1127,13 +1148,13 @@ function applySheruClothes(equipped) {
   if (scarf && B.Neck) {
     const ring = new THREE.Mesh(cachedGeo('clothScarf', () => new THREE.TorusGeometry(0.135, 0.048, 10, 22)), clothMat(scarf));
     ring.rotation.x = Math.PI / 2 - 0.18; ring.position.set(0, 0.015, 0.01); clothAdd(B.Neck, ring);
-    if (B.Chest) clothBox(B.Chest, scarf, 0.06, 0.02, 0.225, 0.12, 0.36, 0.035);
+    if (B.Chest) clothBox(B.Chest, scarf, 0.06, 0.02, 0.252, 0.12, 0.36, 0.035);
   }
   const cape = get('cape');
   if (cape && B.Chest) {
     const c = clothBox(B.Chest, cape, 0, -0.18, -0.245, 0.46, 0.88, 0.03);
     c.rotation.x = 0.10;
-    clothEllipsoid(B.Chest, cape, 0, 0.16, 0.225, 0.058, 0.058, 0.028, 0xfbbf24); // emblem
+    clothEllipsoid(B.Chest, cape, 0, 0.16, 0.262, 0.058, 0.058, 0.028, 0xfbbf24); // emblem
   }
   const mask = get('mask');
   if (mask && B.Head) {
