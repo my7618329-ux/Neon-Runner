@@ -6,7 +6,7 @@
 <title>Neon Metro Runner</title>
 <meta name="description" content="Neon Metro Runner — an original 3D endless runner. Dodge trains, grab coins, complete missions.">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="stylesheet" href="style.css?v=pro1">
+<link rel="stylesheet" href="style.css?v=mega1">
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
@@ -37,7 +37,7 @@
   <div id="hud-right">
     <div class="hud-pill">🪙 <span id="hud-coins">0</span></div>
     <div class="hud-pill">📏 <span id="hud-distance">0</span>m</div>
-    <button id="btn-pause" class="icon-btn" aria-label="Pause">⏸</button>
+    <button id="btn-shot" class="icon-btn" aria-label="Screenshot">📸</button><button id="btn-photo" class="icon-btn" aria-label="Photo mode">🎥</button><button id="btn-pause" class="icon-btn" aria-label="Pause">⏸</button>
   </div>
   <div id="power-timers"></div>
   <div id="hint" class="hidden"></div>
@@ -49,6 +49,7 @@
   <div class="menu-top">
     <div class="pill">🪙 <span id="menu-coins">0</span></div>
     <div class="pill">🏆 Best <span id="menu-best">0</span></div>
+    <div class="pill">💎 <span id="menu-diamonds">0</span></div>
     <button id="btn-daily" class="pill btn-pill">🎁 Daily Reward</button>
   </div>
   <h1 class="title">NEON<span>METRO</span><em>RUNNER</em></h1>
@@ -62,6 +63,8 @@
     <button id="btn-settings" class="menu-btn">⚙️ Settings</button>
     <button id="btn-spin" class="menu-btn">🎡 Lucky Spin</button>
     <button id="btn-records" class="menu-btn">🏆 Records</button>
+    <button id="btn-race" class="menu-btn">🏁 Race</button>
+    <button id="btn-story" class="menu-btn">📖 Story</button>
   </div>
   <div id="menu-achievements"></div>
 </div>
@@ -94,6 +97,7 @@
     <div id="go-newbest" class="newbest hidden">★ NEW BEST SCORE! ★</div>
     <button id="btn-revive-ad" class="big-btn gold">📺 Revive — Watch Ad</button>
     <button id="btn-revive-coins" class="menu-btn wide">🪙 Revive for 50 coins</button>
+    <button id="btn-replay" class="menu-btn wide">🎬 Replay Last Run</button>
     <button id="btn-restart" class="big-btn">↻ Run Again</button>
     <button id="btn-quit-go" class="menu-btn wide">🏠 Main Menu</button>
   </div>
@@ -112,7 +116,7 @@
 
 <div id="toast" class="hidden"></div>
 
-<script type="module" src="game.js?v=weather1"></script>
+<script type="module" src="game.js?v=mega1"></script>
 </body>
 </html>
 

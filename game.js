@@ -8,7 +8,8 @@ const SAVE_KEY = 'neon-metro-runner-v1';
 const defaultSave = () => ({
   best: 0, bank: 0, outfit: 'classic', owned: ['classic'],
   sheruOwned: [], sheruEquipped: {},
-  settings: { music: 0.55, sfx: 0.8, quality: 'auto', shake: true, ghost: true },
+  settings: { music: 0.55, sfx: 0.8, quality: 'auto', shake: true, ghost: true, camera: 'follow' },
+  diamonds: 0, story: { done: {} }, raceWins: 0, raceHistory: [],
   weekly: null, lastSpin: '', records: [], ghost: null,
   missionsClaimed: [], achievements: [], lastDaily: '',
   stats: { coins: 0, distance: 0, jumps: 0, nearMiss: 0, powerups: 0, runs: 0, slides: 0 },
@@ -23,6 +24,10 @@ try {
   if (!Array.isArray(save.sheruOwned)) save.sheruOwned = [];
   if (!save.sheruEquipped || typeof save.sheruEquipped !== 'object') save.sheruEquipped = {};
   if (!Array.isArray(save.records)) save.records = [];
+  if (typeof save.diamonds !== 'number') save.diamonds = 0;
+  if (!save.story || typeof save.story !== 'object') save.story = { done: {} };
+  if (!save.story.done) save.story.done = {};
+  if (!Array.isArray(save.raceHistory)) save.raceHistory = [];
 } catch (e) { /* storage unavailable — play session-only */ }
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 
@@ -2396,6 +2401,7 @@ function show(id) { $(id).classList.remove('hidden'); }
 function hide(id) { $(id).classList.add('hidden'); }
 function refreshMenu() {
   $('menu-coins').textContent = save.bank;
+  const md=$('menu-diamonds'); if(md) md.textContent = save.diamonds||0;
   $('menu-best').textContent = save.best.toLocaleString();
   const today = new Date().toDateString();
   const daily = $('btn-daily');
@@ -2594,6 +2600,11 @@ function settingsHTML() {
     </select></div>
   <div class="setting-row"><label>📷 Camera shake</label><button class="toggle" id="set-shake">${s.shake ? 'ON' : 'OFF'}</button></div>
   <div class="setting-row"><label>👻 Ghost runner (best run)</label><button class="toggle" id="set-ghost">${s.ghost !== false ? 'ON' : 'OFF'}</button></div>
+  <div class="setting-row"><label>🎥 Camera mode</label><select id="set-camera">
+    <option value="follow" ${s.camera==='follow'?'selected':''}>Follow (normal)</option>
+    <option value="front" ${s.camera==='front'?'selected':''}>Front view</option>
+    <option value="side" ${s.camera==='side'?'selected':''}>Side cinematic</option>
+    <option value="auto" ${s.camera==='auto'?'selected':''}>High-speed auto</option></select></div>
   <p class="muted">Auto quality keeps the game smooth by lowering resolution if your phone slows down.</p>`;
 }
 function howtoHTML() {
@@ -2614,6 +2625,7 @@ function howtoHTML() {
   </div>`;
 }
 function wirePanel() {
+  $('panel-body').querySelectorAll('[data-story]').forEach((b) => b.onclick = () => { const [w,i]=b.dataset.story.split('-').map(Number); hide('panel-wrap'); startStory(w,i); });
   $('panel-body').querySelectorAll('[data-weekly]').forEach((b) => b.onclick = () => {
     ensureWeekly(); const w = weeklyChallenges().find((x) => x.id === b.dataset.weekly);
     if (!w || save.weekly.claimed.includes(w.id) || weeklyProgress(w) < w.target) return;
@@ -2679,6 +2691,7 @@ function wirePanel() {
     }
   };
   const mus = $('set-music'), sfx = $('set-sfx'), qual = $('set-quality'), shake = $('set-shake'), ghostT = $('set-ghost');
+  const camSel = $('set-camera'); if (camSel) camSel.onchange = () => { save.settings.camera = camSel.value; persist(); toast('🎥 Camera: ' + camSel.value); };
   if (ghostT) ghostT.onclick = () => { save.settings.ghost = save.settings.ghost === false; persist(); ghostT.textContent = save.settings.ghost ? 'ON' : 'OFF'; AudioSys.click(); };
   if (mus) mus.oninput = () => { save.settings.music = mus.value / 100; persist(); AudioSys.init(); AudioSys.applyVolumes(); };
   if (sfx) sfx.oninput = () => { save.settings.sfx = sfx.value / 100; persist(); AudioSys.init(); AudioSys.applyVolumes(); AudioSys.click(); };
@@ -2697,6 +2710,9 @@ function clearEntities() {
 }
 function resetRun() {
   clearEntities();
+  if (MEGA.boss) { scene.remove(MEGA.boss.group); if (MEGA.boss.tele) scene.remove(MEGA.boss.tele.mesh); MEGA.boss = null; updateBossHUD(); }
+  MEGA.bossNext = 1000; MEGA._finalDone = false;
+  MEGA.animals.forEach(a => scene.remove(a)); MEGA.animals = [];
   Object.assign(G, {
     lane: 1, x: 0, y: 0, vy: 0, z: 0, speed: G.baseSpeed, sliding: 0, grounded: true, lean: 0, laneT: 1, laneFromX: 0, airT: 0,
     score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
@@ -2715,6 +2731,7 @@ function resetRun() {
   updateHUD();
 }
 function startRun() {
+  if (!MEGA._keepMode) { MEGA.mode = 'endless'; MEGA.story = null; clearRace(); } MEGA._keepMode = false;
   AudioSys.init(); AudioSys.click();
   hide('menu'); hide('gameover'); hide('pause'); hide('panel-wrap');
   resetRun();
@@ -2756,6 +2773,9 @@ function toMenu() {
   show('menu'); refreshMenu(); AudioSys.click();
 }
 function endRun() {
+  checkStoryEnd();
+  if (MEGA.boss) { scene.remove(MEGA.boss.group); if (MEGA.boss.tele) scene.remove(MEGA.boss.tele.mesh); MEGA.boss=null; updateBossHUD(); }
+  if (MEGA.mode === 'race') { /* keep racers visible behind panel */ }
   G.state = 'gameover'; Poki.gameplayStop();
   const finalScore = Math.floor(G.score);
   const isBest = finalScore > save.best;
@@ -3212,7 +3232,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
   }
   if (visual) {
     animateRunner(frameDt * (G.slowmo > 0 ? 0.45 : 1), t);
-    updateAmbient(frameDt, t); updateGhost(frameDt, t);
+    updateAmbient(frameDt, t); updateGhost(frameDt, t); megaUpdate(frameDt, t);
     updateCamera(frameDt, t);
     const sl = G.state === 'playing' ? Math.round(clamp((G.speed - 26) / 24, 0, 0.85) * 20) / 20 : 0;
     if (update._sl !== sl) { update._sl = sl; $('speed-lines').style.opacity = sl; }
@@ -3331,7 +3351,8 @@ function updateCamera(dt, t) {
   if (G.shake > 0) G.shake -= dt * 2.2;
   const shakeAmp = save.settings.shake ? Math.max(0, G.shake) * 0.32 : 0;
   const sx = rand(-shakeAmp, shakeAmp), sy = rand(-shakeAmp, shakeAmp);
-  if (G.state === 'menu' && shopState.open) {
+  if (megaCamera(dt, t)) { /* mega camera modes */ }
+  else if (G.state === 'menu' && shopState.open) {
     // Shop preview camera: pulled back + tilted so Sheru's full body
     // (head to shoes) sits in the top ~55% above the 45vh bottom sheet,
     // on both mobile portrait and desktop (vertical FOV framing).
@@ -3359,8 +3380,348 @@ function updateCamera(dt, t) {
   if (Math.abs(camera.fov - (updateCamera._fov || 0)) > 0.01) { updateCamera._fov = camera.fov; camera.updateProjectionMatrix(); }
 }
 
+
+/* ================= MEGA UPGRADE: wildlife / boss / race / story / camera ================= */
+const MEGA = { mode: 'endless', animals: [], butterflies: null, boss: null, bossNext: 1000, race: null, story: null, replay: null, photo: false, photoAngle: 0, soundT: 8 };
+const ANIMAL_DEFS = {
+  deer:{c:0xb07a45,c2:0xe8d3ae,s:1,neck:.55,legs:.85,ears:1}, zebra:{c:0xf3f4f6,c2:0x111827,s:1.05,neck:.5,legs:.8,stripes:1},
+  elephant:{c:0x8b93a1,c2:0x6b7280,s:1.9,neck:.15,legs:.75,trunk:1,ears:2}, giraffe:{c:0xe0a83c,c2:0x8a5a1d,s:1.25,neck:1.5,legs:1.25,spots:1},
+  rabbit:{c:0xd6c7b2,c2:0xffffff,s:.45,neck:.12,legs:.3,ears:2}, monkey:{c:0x8a5a33,c2:0xe8c39a,s:.65,neck:.2,legs:.45,tail:1},
+  tiger:{c:0xf59e0b,c2:0x111827,s:1,neck:.3,legs:.7,stripes:1}, cheetah:{c:0xfbbf24,c2:0x78350f,s:.95,neck:.35,legs:.8,spots:1},
+  wolf:{c:0x6b7280,c2:0xd1d5db,s:.9,neck:.3,legs:.7}, lion:{c:0xd9a05b,c2:0x92400e,s:1.05,neck:.3,legs:.72,mane:1},
+};
+const PLACE_ANIMALS = [['rabbit','deer'],['deer','monkey','rabbit'],['monkey','rabbit'],['monkey','rabbit'],['rabbit'],['zebra','giraffe','elephant'],['deer','elephant','monkey'],['rabbit','monkey']];
+function megaMat(c){ return new THREE.MeshLambertMaterial({color:c}); }
+function buildAnimal(species, golden){
+  const d = ANIMAL_DEFS[species] || ANIMAL_DEFS.deer;
+  const g = new THREE.Group(); const bodyC = golden ? 0xffd34d : d.c, c2 = golden ? 0xfff3b0 : d.c2;
+  const mat = megaMat(bodyC), mat2 = megaMat(c2), dark = megaMat(0x1f2937);
+  const body = new THREE.Mesh(cachedGeo('aniBody',()=>new THREE.SphereGeometry(.55,10,8)), mat);
+  body.scale.set(.85,.78,1.45); body.position.y=.95; body.castShadow=true; g.add(body);
+  if(d.stripes||d.spots) for(let i=0;i<5;i++){ const s=new THREE.Mesh(cachedGeo('aniStripe',()=>new THREE.TorusGeometry(.46,.045,6,14)),mat2); s.position.set(0,.95,-.45+i*.24); s.scale.set(.9,.82,1); g.add(s); }
+  const neck = new THREE.Group(); neck.position.set(0,1.12,.68); g.add(neck);
+  const neckM = new THREE.Mesh(cachedGeo('aniNeck',()=>new THREE.CylinderGeometry(.17,.24,1,8)),mat);
+  neckM.scale.y=d.neck+.35; neckM.position.y=(d.neck+.35)/2; neckM.rotation.x=.35; neck.add(neckM);
+  const head = new THREE.Group(); head.position.set(0,d.neck+.42,.22); neck.add(head);
+  const skull=new THREE.Mesh(cachedGeo('aniHead',()=>new THREE.SphereGeometry(.3,10,8)),mat); skull.scale.set(.85,.9,1.15); head.add(skull);
+  const snout=new THREE.Mesh(cachedGeo('aniSnout',()=>new THREE.SphereGeometry(.18,8,7)),mat2); snout.scale.set(.8,.65,1.5); snout.position.set(0,-.08,.32); head.add(snout);
+  [-1,1].forEach(s=>{ const eye=new THREE.Mesh(cachedGeo('aniEye',()=>new THREE.SphereGeometry(.045,6,6)),dark); eye.position.set(s*.17,.08,.24); head.add(eye);
+    const ear=new THREE.Mesh(cachedGeo('aniEar',()=>new THREE.ConeGeometry(.11,.42,7)),mat); ear.position.set(s*.2,.32,-.05); ear.rotation.z=s*-.35; ear.scale.y=d.ears||1; head.add(ear); });
+  if(d.mane){ const mane=new THREE.Mesh(cachedGeo('aniMane',()=>new THREE.TorusGeometry(.34,.17,8,14)),mat2); mane.position.z=-.05; head.add(mane); }
+  if(d.trunk){ const tr=new THREE.Mesh(cachedGeo('aniTrunk',()=>new THREE.CylinderGeometry(.07,.11,.95,8)),mat); tr.position.set(0,-.45,.42); tr.rotation.x=.25; head.add(tr); }
+  if(species==='deer'||species==='giraffe') [-1,1].forEach(s=>{ const a=new THREE.Mesh(cachedGeo('aniAntler',()=>new THREE.CylinderGeometry(.025,.04,.55,6)),mat2); a.position.set(s*.16,.5,-.08); a.rotation.z=s*-.5; head.add(a); });
+  const legs=[];
+  [[-.3,.48],[.3,.48],[-.3,-.5],[.3,-.5]].forEach(([x,z],i)=>{
+    const hip=new THREE.Group(); hip.position.set(x,.82,z); g.add(hip);
+    const leg=new THREE.Mesh(cachedGeo('aniLeg',()=>new THREE.CylinderGeometry(.09,.065,1,7)),mat);
+    leg.scale.y=d.legs; leg.position.y=-d.legs/2; leg.castShadow=true; hip.add(leg); legs.push(hip);
+  });
+  const tail=new THREE.Mesh(cachedGeo('aniTail',()=>new THREE.CylinderGeometry(.035,.06,.8,6)),mat2);
+  tail.position.set(0,1.05,-.85); tail.rotation.x=.8; g.add(tail);
+  g.scale.setScalar(d.s); g.userData={species,neck,head,legs,tail,golden:!!golden,ph:rand(0,6.28),state:'graze',vx:0,bonusDone:false};
+  return g;
+}
+function spawnAnimal(){
+  if(save.settings.quality==='low' && MEGA.animals.length>=3) return;
+  const pool = PLACE_ANIMALS[currentPlace] || PLACE_ANIMALS[1];
+  const golden = Math.random()<0.035;
+  const sp = pick(pool); const a = buildAnimal(sp,golden);
+  const side = Math.random()<.5?-1:1;
+  a.position.set(side*rand(4.6,8.5),0,G.z+rand(75,115));
+  a.rotation.y = side<0? rand(.4,1.4):rand(-1.4,-.4);
+  a.userData.side=side; a.userData.cross = Math.random()<0.10;
+  if(a.userData.cross){ a.position.x=side*7; banner('🦌 Janwar raasta paar kar raha hai!',1400); }
+  scene.add(a); MEGA.animals.push(a);
+}
+function buildButterflies(){
+  const geo=new THREE.BufferGeometry(); const n=36; const pos=new Float32Array(n*3);
+  for(let i=0;i<n;i++){ pos[i*3]=rand(-7,7); pos[i*3+1]=rand(.6,2.6); pos[i*3+2]=rand(0,60); }
+  geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  MEGA.butterflies=new THREE.Points(geo,new THREE.PointsMaterial({color:0xf9a8d4,size:.16,transparent:true,opacity:.9}));
+  scene.add(MEGA.butterflies);
+}
+function updateWildlife(dt,t){
+  if(!MEGA.butterflies) buildButterflies();
+  const show = save.settings.quality!=='low';
+  MEGA.butterflies.visible=show && G.state==='playing';
+  if(MEGA.butterflies.visible){ MEGA.butterflies.position.z=G.z+10; MEGA.butterflies.position.y=Math.sin(t*2.3)*.25; MEGA.butterflies.rotation.y=Math.sin(t*.4)*.15; }
+  if(G.state!=='playing') { MEGA.animals.forEach(a=>a.visible=false); return; }
+  if(!MEGA._aniT) MEGA._aniT=2;
+  MEGA._aniT-=dt;
+  if(MEGA._aniT<=0){ MEGA._aniT=rand(3.5,7); if(MEGA.animals.length<8) spawnAnimal(); }
+  MEGA.soundT-=dt;
+  if(MEGA.soundT<=0){ MEGA.soundT=rand(7,15); if(Math.random()<.6) AudioSys.tone(rand(1200,1900),.12,'sine',.035,rand(1600,2400)); }
+  for(let i=MEGA.animals.length-1;i>=0;i--){
+    const a=MEGA.animals[i], u=a.userData; a.visible=true;
+    const dz=a.position.z-G.z;
+    if(dz<-18){ scene.remove(a); MEGA.animals.splice(i,1); continue; }
+    const near = Math.abs(dz)<16;
+    if(u.cross && dz<55 && dz>4){
+      u.state='cross'; a.position.x += (u.side<0?1:-1)*dt*3.2; a.rotation.y=u.side<0?Math.PI/2:-Math.PI/2;
+      if(Math.abs(a.position.x-G.x)<.85 && Math.abs(dz)<.8 && G.y<.75 && !u.bonusDone){ u.bonusDone=true; G.slowmo=.25; toast('🦌 Janwar se bache!'); AudioSys.tone(700,.15,'triangle',.1,500); }
+    } else if(near && Math.abs(a.position.x)<9){
+      u.state='flee'; a.position.x += Math.sign(a.position.x||1)*dt*5.5; a.position.z += dt*2;
+      a.rotation.y = Math.sign(a.position.x||1)>0? Math.PI/2.4 : -Math.PI/2.4;
+    } else {
+      u.state = Math.sin(t*.5+u.ph)>0?'graze':'walk';
+      if(u.state==='walk') a.position.z += Math.cos(a.rotation.y)*dt*.7, a.position.x += Math.sin(a.rotation.y)*dt*.7;
+    }
+    const run = u.state==='flee'||u.state==='cross';
+    const sw=Math.sin(t*(run?13:5)+u.ph)*(run?.75:.28);
+    u.legs.forEach((l,j)=>{ l.rotation.x=(j===0||j===3)?sw:-sw; });
+    u.neck.rotation.x = u.state==='graze'? .55+Math.sin(t*1.3+u.ph)*.14 : Math.sin(t*2+u.ph)*.08;
+    u.head.rotation.y = Math.sin(t*.9+u.ph)*.35;
+    u.tail.rotation.z = Math.sin(t*3+u.ph)*.45;
+    a.position.y = run? Math.abs(Math.sin(t*13+u.ph))*.12 : 0;
+    if(u.golden && !u.bonusDone && Math.abs(dz)<2.5){ u.bonusDone=true; const b=100; G.coins+=b; banner('✨ Golden janwar! +🪙'+b,1800); burst(a.position.x,1.6,a.position.z,50,0xffd34d,2.5,3.5); AudioSys.fanfare(); }
+  }
+}
+/* ---- Boss ---- */
+function buildBossCroc(tint,scale){
+  const g=new THREE.Group(); const mat=megaMat(tint), belly=megaMat(0xfde68a), dark=megaMat(0x111827), red=megaMat(0xdc2626);
+  const body=new THREE.Mesh(cachedGeo('bossBody',()=>new THREE.SphereGeometry(1,12,10)),mat); body.scale.set(1.05,1.25,.95); body.position.y=1.65; body.castShadow=true; g.add(body);
+  const bel=new THREE.Mesh(cachedGeo('bossBelly',()=>new THREE.SphereGeometry(.82,10,8)),belly); bel.scale.set(.82,1.15,.55); bel.position.set(0,1.5,.55); g.add(bel);
+  const head=new THREE.Group(); head.position.set(0,3.15,.25); g.add(head);
+  const skull=new THREE.Mesh(cachedGeo('bossHead',()=>new THREE.SphereGeometry(.72,12,10)),mat); skull.scale.set(1,.78,1.35); head.add(skull);
+  const jaw=new THREE.Mesh(cachedGeo('bossJaw',()=>new THREE.BoxGeometry(.85,.22,1.25)),mat); jaw.position.set(0,-.42,.55); head.add(jaw);
+  for(let i=0;i<8;i++){ const tooth=new THREE.Mesh(cachedGeo('bossTooth',()=>new THREE.ConeGeometry(.07,.28,6)),megaMat(0xffffff)); tooth.position.set(-.35+(i%2)*.7,-.28,-.1+Math.floor(i/2)*.38); tooth.rotation.x=Math.PI; head.add(tooth); }
+  [-1,1].forEach(s=>{ const eye=new THREE.Mesh(cachedGeo('bossEye',()=>new THREE.SphereGeometry(.13,8,8)),red); eye.position.set(s*.38,.34,.55); head.add(eye);
+    const arm=new THREE.Group(); arm.position.set(s*1.05,2.25,0); g.add(arm);
+    const am=new THREE.Mesh(cachedGeo('bossArm',()=>new THREE.CylinderGeometry(.22,.16,1.7,8)),mat); am.position.y=-.8; arm.add(am); arm.rotation.z=s*.45; arm.name=s<0?'armL':'armR';
+    const leg=new THREE.Mesh(cachedGeo('bossLeg',()=>new THREE.CylinderGeometry(.34,.26,1.15,8)),mat); leg.position.set(s*.55,.55,0); g.add(leg); });
+  const tail=new THREE.Mesh(cachedGeo('bossTail',()=>new THREE.CylinderGeometry(.12,.48,2.6,8)),mat); tail.position.set(0,.75,-1.7); tail.rotation.x=1.15; g.add(tail);
+  for(let i=0;i<6;i++){ const spike=new THREE.Mesh(cachedGeo('bossSpike',()=>new THREE.ConeGeometry(.16,.5,6)),dark); spike.position.set(0,2.85-i*.32,-.55-i*.28); g.add(spike); }
+  g.scale.setScalar(scale); g.userData={head,jaw,tail}; return g;
+}
+const BOSS_TINTS=[0x2f9e44,0xb45309,0x7dd3fc,0x166534,0x581c87];
+function startBoss(){
+  const final = G.distance>=4900 && !MEGA._finalDone;
+  const idx=Math.floor(G.distance/1000);
+  const hp=final?12:8;
+  const group=buildBossCroc(BOSS_TINTS[idx%BOSS_TINTS.length], final?1.55:1.25);
+  scene.add(group);
+  MEGA.boss={group,hp,max:hp,t:0,atkT:2.2,tele:null,final,idx};
+  banner(final?'👑 FINAL BOSS! Giant Magarmachh!':'🐊 BOSS AA GAYA! Lane slam se bacho!',2600);
+  AudioSys.tone(98,.7,'sawtooth',.22,55); G.shake=Math.max(G.shake,.5);
+  updateBossHUD();
+}
+function updateBossHUD(){
+  let el=$('boss-bar');
+  if(!el){ el=document.createElement('div'); el.id='boss-bar'; el.innerHTML='<div id="boss-name">🐊 BOSS</div><div class="boss-track"><div id="boss-fill"></div></div>'; document.body.appendChild(el); }
+  if(!MEGA.boss){ el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  $('boss-name').textContent=(MEGA.boss.final?'👑 FINAL BOSS':'🐊 Giant Crocodile Boss')+' · HP '+MEGA.boss.hp+'/'+MEGA.boss.max;
+  $('boss-fill').style.width=(MEGA.boss.hp/MEGA.boss.max*100)+'%';
+}
+function endBoss(win){
+  const b=MEGA.boss; if(!b) return;
+  scene.remove(b.group); MEGA.boss=null; updateBossHUD();
+  if(win){
+    const coins=b.final?1500:700, dia=b.final?25:10;
+    save.bank+=coins; save.diamonds=(save.diamonds||0)+dia;
+    if(b.final) MEGA._finalDone=true;
+    if(!save.sheruOwned.includes('sp_royal')) save.sheruOwned.push('sp_royal');
+    persist(); refreshMenu();
+    banner('🏆 BOSS HARA! +🪙'+coins+' +💎'+dia,3200); AudioSys.fanfare();
+    burst(G.x,2.6,G.z+3,110,0xffd34d,4,6);
+    toast('👑 Royal outfit unlock! Shop mein pehno');
+  }
+}
+function updateBoss(dt,t){
+  if(G.state!=='playing'){ if(MEGA.boss) updateBossHUD(); return; }
+  if(!MEGA.boss && G.distance>=MEGA.bossNext && MEGA.mode==='endless') startBoss();
+  const b=MEGA.boss; if(!b) return;
+  b.t+=dt;
+  const g=b.group;
+  g.position.set(G.x*.55, Math.abs(Math.sin(t*7))*.18, G.z-7.5);
+  g.rotation.y=Math.sin(t*1.4)*.16;
+  g.userData.head.rotation.x=Math.sin(t*2.2)*.12;
+  g.userData.jaw.position.y=-.42-Math.abs(Math.sin(t*3.2))*.22;
+  g.userData.tail.rotation.z=Math.sin(t*4)*.35;
+  ['armL','armR'].forEach((n,i)=>{ const a=g.getObjectByName(n); if(a) a.rotation.x=Math.sin(t*7+(i?Math.PI:0))*.8; });
+  if(b.tele){
+    b.tele.t-=dt;
+    b.tele.mesh.material.opacity=.35+Math.abs(Math.sin(t*14))*.4;
+    b.tele.mesh.position.z=G.z+16;
+    if(b.tele.t<=0){
+      const lane=b.tele.lane; scene.remove(b.tele.mesh); b.tele=null;
+      burst(LANES[lane],.4,G.z+1,60,0xef4444,3,4); G.shake=Math.max(G.shake,.65); AudioSys.tone(65,.4,'sine',.4,35);
+      if(G.lane===lane && G.y<.7 && G.jet<=0 && G.invuln<=0){ crash(); }
+      else { b.hp--; toast('💥 Boss attack dodge! Boss HP '+b.hp); AudioSys.power(); updateBossHUD(); if(b.hp<=0){ endBoss(true); MEGA.bossNext=Math.floor(G.distance/1000+1)*1000; } }
+      b.atkT=rand(2.6,3.6);
+    }
+  } else {
+    b.atkT-=dt;
+    if(b.atkT<=0){
+      const lane=Math.floor(rand(0,3));
+      const mesh=new THREE.Mesh(new THREE.PlaneGeometry(2.1,34),new THREE.MeshBasicMaterial({color:0xef4444,transparent:true,opacity:.5,depthWrite:false}));
+      mesh.rotation.x=-Math.PI/2; mesh.position.set(LANES[lane],.06,G.z+16); scene.add(mesh);
+      b.tele={lane,t:1.25,mesh}; banner('⚠️ Boss slam! Lane badlo!',1100); AudioSys.tone(880,.18,'square',.12,660);
+    }
+  }
+  if(b.t>75) endBoss(false);
+}
+/* ---- Race ---- */
+function startRace(){
+  MEGA.mode='race'; MEGA._keepMode=true; startRun();
+  const species=['tiger','cheetah','wolf'];
+  const racers=species.map((sp,i)=>{
+    const a=buildAnimal(sp,false); a.scale.multiplyScalar(1.15);
+    const x=[-3.7,3.7,-5.1][i]; a.position.set(x,0,0); scene.add(a);
+    return {a,sp,x,dist:0,speed:rand(19,21.5),ph:rand(0,6)};
+  });
+  MEGA.race={racers,finish:1000,count:3.2,done:false};
+  G.state='countdown';
+  banner('🏁 Race shuru hone wali hai… 3',900);
+}
+function updateRace(dt,t){
+  const r=MEGA.race; if(!r) return;
+  let el=$('race-pos');
+  if(!el){ el=document.createElement('div'); el.id='race-pos'; document.body.appendChild(el); }
+  if(G.state==='countdown'){
+    r.count-=dt;
+    const n=Math.ceil(r.count);
+    el.textContent=n>0?('🏁 '+n):'🏁 GO!';
+    el.classList.remove('hidden');
+    if(r.count<=0){ G.state='playing'; banner('🏁 GO! Bhaago!',900); setTimeout(()=>el.classList.add('hidden'),700); }
+    r.racers.forEach(x=>{ x.a.position.z=G.z; });
+    return;
+  }
+  if(G.state!=='playing'){ el.classList.add('hidden'); return; }
+  const diff=1+Math.min(.25,(save.raceWins||0)*.02);
+  r.racers.forEach(x=>{
+    const rubber=clamp((G.distance-x.dist)*.004,-1.6,1.9);
+    x.speed=clamp(x.speed+rand(-.6,.6)*dt,18.5,25.5*diff);
+    x.dist+=(x.speed+rubber)*dt;
+    x.a.position.set(x.x,Math.abs(Math.sin(t*12+x.ph))*.14,x.dist);
+    x.a.rotation.y=0;
+    const sw=Math.sin(t*12+x.ph)*.8;
+    x.a.userData.legs.forEach((l,j)=>l.rotation.x=(j===0||j===3)?sw:-sw);
+    x.a.userData.tail.rotation.z=Math.sin(t*5+x.ph)*.5;
+  });
+  const pos=1+r.racers.filter(x=>x.dist>G.distance).length;
+  el.textContent='🏁 Position '+pos+'/4 · '+Math.floor(G.distance)+'/1000m';
+  el.classList.remove('hidden');
+  if(!r.done && G.distance>=r.finish){
+    r.done=true;
+    const rewards=[{c:800,d:15},{c:450,d:8},{c:250,d:4},{c:100,d:1}][pos-1];
+    save.bank+=rewards.c; save.diamonds=(save.diamonds||0)+rewards.d;
+    if(pos===1) save.raceWins=(save.raceWins||0)+1;
+    save.raceHistory=save.raceHistory||[]; save.raceHistory.unshift({pos,date:new Date().toLocaleDateString(),time:Math.round(G.runTime)}); save.raceHistory=save.raceHistory.slice(0,10);
+    persist(); refreshMenu();
+    banner('🏁 Race khatam! Position '+pos+' · +🪙'+rewards.c+' +💎'+rewards.d,3600);
+    AudioSys.fanfare(); burst(G.x,2.6,G.z+2,100,0xfbbf24,4,6);
+    el.classList.add('hidden');
+    setTimeout(()=>{ if(G.state==='playing') crash(); },2500);
+  }
+}
+function clearRace(){ if(MEGA.race){ MEGA.race.racers.forEach(x=>scene.remove(x.a)); MEGA.race=null; } const el=$('race-pos'); if(el) el.classList.add('hidden'); }
+/* ---- Story ---- */
+const STORY_WORLDS=[
+ {name:'🌴 Green Jungle',place:1,desc:'Jungle mein Sheru ka safar shuru!'},
+ {name:'🏔️ Snow Mountains',place:0,desc:'Barfili chotiyon par daud!'},
+ {name:'🏜️ Burning Desert',place:5,desc:'Garam registan, tez daud!'},
+ {name:'🏛️ Ancient Temple',place:3,desc:'Purani galiyon mein khazana chhupa hai!'},
+ {name:'🌑 Dark Forest',place:4,desc:'Andheri gufa se niklo!'},
+ {name:'🌉 Waterfall Valley',place:6,desc:'Nadi aur jharne ke saath daud!'},
+ {name:'🌋 Volcano World',place:7,desc:'Factory ki aag se bacho!'},
+ {name:'🌃 Futuristic Neon City',place:2,desc:'Neon sheher ki final daud!'},
+];
+function storyMission(w,i){
+  const types=[{k:'distance',label:'m daudo',t:400+i*180+w*120},{k:'coins',label:'coins lo',t:25+i*12+w*8},{k:'score',label:'score banao',t:1500+i*700+w*500}];
+  const m=types[i%3]; return {...m,reward:120+i*40+w*60};
+}
+function storyDoneCount(w){ const d=(save.story&&save.story.done)||{}; let n=0; for(let i=0;i<10;i++) if(d[w+'-'+i]) n++; return n; }
+function storyUnlocked(w){ return w===0||storyDoneCount(w-1)>=3; }
+function storyHTML(){
+  return STORY_WORLDS.map((w,wi)=>{
+    const un=storyUnlocked(wi), done=storyDoneCount(wi);
+    let missions='';
+    if(un) for(let i=0;i<10;i++){ const m=storyMission(wi,i); const isDone=save.story&&save.story.done&&save.story.done[wi+'-'+i];
+      missions+=`<div class="row-item"><div class="grow"><div class="name">${isDone?'✅':'🎯'} Mission ${i+1}: ${m.t} ${m.label}</div><div class="sub">Reward 🪙${m.reward}</div></div><button class="small-btn" data-story="${wi}-${i}" ${isDone?'disabled':''}>${isDone?'Done':'Play ▶'}</button></div>`; }
+    return `<h3 style="margin:16px 0 4px">${un?w.name:'🔒 '+w.name} <span class="sub">(${done}/10)</span></h3><div class="progress"><div style="width:${done*10}%"></div></div><p class="muted">${un?w.desc:'Pichhle world ke 3 mission poore karo'}</p>${missions}`;
+  }).join('');
+}
+function startStory(w,i){
+  MEGA.mode='story'; MEGA.story={w,i,...storyMission(w,i)}; MEGA._keepMode=true;
+  startRun();
+  applyPlace(STORY_WORLDS[w].place);
+  banner(STORY_WORLDS[w].name+' · Mission '+(i+1)+': '+MEGA.story.t+' '+MEGA.story.label,3200);
+}
+function checkStoryEnd(){
+  if(MEGA.mode!=='story'||!MEGA.story) return;
+  const s=MEGA.story; const val=s.k==='distance'?G.distance:s.k==='coins'?G.coins:G.score;
+  if(val>=s.t){
+    save.story=save.story||{done:{}}; save.story.done=save.story.done||{};
+    if(!save.story.done[s.w+'-'+s.i]){ save.story.done[s.w+'-'+s.i]=true; save.bank+=s.reward; save.diamonds=(save.diamonds||0)+2; persist(); refreshMenu();
+      setTimeout(()=>banner('🌟 Story Mission Complete! +🪙'+s.reward+' +💎2',3200),400); AudioSys.fanfare(); }
+  }
+  MEGA.story=null;
+}
+/* ---- Camera / replay / photo ---- */
+function megaCamera(dt,t){
+  const mode=save.settings.camera||'follow';
+  if(G.state!=='playing'&&G.state!=='caught') return false;
+  if(MEGA.photo){
+    camera.position.set(G.x+Math.sin(MEGA.photoAngle)*7,2.4,G.z+Math.cos(MEGA.photoAngle)*7);
+    camera.lookAt(G.x,1.3,G.z); return true;
+  }
+  if(MEGA.replay){
+    camera.position.set(G.x+8.5,2.6,G.z+2); camera.lookAt(G.x,1.2,G.z+4); return true;
+  }
+  if(mode==='front'){ camera.position.set(G.x*.7,2.3,G.z+10.5); camera.lookAt(G.x,1.35,G.z); return true; }
+  if(mode==='side'){ camera.position.set(G.x+10.5,2.7,G.z+1); camera.lookAt(G.x,1.25,G.z+5); return true; }
+  if(mode==='auto'&&G.speed>36){ camera.position.set(camState.x,5.6,G.z-12.5); camera.lookAt(camState.lookX,1.3,G.z+13); return true; }
+  return false;
+}
+function takeScreenshot(){
+  try{
+    renderer.render(scene,camera);
+    const a=document.createElement('a'); a.download='sheru-bhai.png'; a.href=renderer.domElement.toDataURL('image/png'); a.click();
+    toast('📸 Screenshot save ho gaya!');
+  }catch(e){ toast('📸 Screenshot nahi ho paya'); }
+}
+function startReplay(){
+  const sm=G.ghostRec&&G.ghostRec.length>10?G.ghostRec:(save.ghost&&save.ghost.samples);
+  if(!sm||sm.length<10){ toast('🎬 Replay ke liye pehle ek run khelo'); return; }
+  hide('gameover'); show('hud');
+  MEGA.replay={samples:sm.slice(-75),t:0};
+  G.state='replay'; banner('🎬 Replay — side camera',1800);
+}
+function updateReplay(dt,t){
+  if(!MEGA.replay) return;
+  const r=MEGA.replay; r.t+=dt;
+  const sm=r.samples; const idx=clamp(Math.floor(r.t/0.2),0,sm.length-1); const s=sm[idx];
+  G.x=s[2]; G.y=s[3]; G.z=s[1]; G.sliding=s[4]?0.5:0;
+  runner.group.position.set(G.x,G.y,G.z);
+  if(idx>=sm.length-1||r.t>16){ MEGA.replay=null; G.state='gameover'; show('gameover'); banner('🎬 Replay khatam',1400); }
+}
+function megaUpdate(dt,t){
+  updateWildlife(dt,t);
+  updateBoss(dt,t);
+  updateRace(dt,t);
+  updateReplay(dt,t);
+  const dEl=$('menu-diamonds'); if(dEl) dEl.textContent=save.diamonds||0;
+}
+function megaWire(){
+  const race=$('btn-race'), story=$('btn-story');
+  if(race) race.onclick=()=>{ AudioSys.init(); clearRace(); startRace(); };
+  if(story) story.onclick=()=>{ AudioSys.init(); openPanel('📖 Story Mode — 8 Worlds',storyHTML(),'menu'); wirePanel(); };
+  const rep=$('btn-replay'); if(rep) rep.onclick=()=>startReplay();
+  const shot=$('btn-shot'); if(shot) shot.onclick=(e)=>{ e.stopPropagation(); takeScreenshot(); };
+  const photo=$('btn-photo'); if(photo) photo.onclick=(e)=>{ e.stopPropagation();
+    if(G.state==='playing'){ MEGA.photo=true; G.state='photo'; banner('📷 Photo Mode — drag ghumao, phir 📸 dabao',2400); }
+    else if(G.state==='photo'){ takeScreenshot(); MEGA.photo=false; G.state='playing'; }
+  };
+  let dragX=null;
+  window.addEventListener('pointerdown',e=>{ if(G.state==='photo') dragX=e.clientX; });
+  window.addEventListener('pointermove',e=>{ if(G.state==='photo'&&dragX!==null){ MEGA.photoAngle+=(e.clientX-dragX)*.01; dragX=e.clientX; } });
+  window.addEventListener('pointerup',()=>dragX=null);
+}
+
 /* ---------------- buttons ---------------- */
 function wireButtons() {
+  megaWire();
   const click = (id, fn) => $(id).addEventListener('click', () => { AudioSys.init(); fn(); });
   click('btn-missions', () => { openPanel('🎯 Missions', missionsHTML(), 'menu'); wirePanel(); AudioSys.click(); });
   click('btn-shop', () => { openShop(); AudioSys.click(); });
