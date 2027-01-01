@@ -1,7 +1,7 @@
 // Neon Metro Runner — an original 3D endless runner.
 // All art is procedural (canvas textures + geometry). No copied assets.
 import * as THREE from 'three';
-import { createWorld, PLACES, SEGS_PER_PLACE, TRAIN_TOP } from './world.js?v=qa2';
+import { createWorld, PLACES, SEGS_PER_PLACE, TRAIN_TOP } from './world.js?v=fps1';
 
 /* ---------------- persistence (Poki-safe: incognito may block storage) ---------------- */
 const SAVE_KEY = 'neon-metro-runner-v1';
@@ -335,6 +335,7 @@ function iconSprite(letter, color) {
 /* ---------------- renderer / scene ---------------- */
 // sasta material: phone par kaafi tez
 const PHONE = navigator.maxTouchPoints > 0;
+const autoPhone = () => PHONE && save.settings.quality === 'auto'; // FPS: Mohit phone 20-34, Auto sabse halka
 function stdMat(p) {
   const { roughness, metalness, envMapIntensity, ...rest } = p || {};
   if (PHONE) { delete rest.bumpMap; delete rest.bumpScale; }
@@ -525,6 +526,8 @@ function segmentFor(k) {
   const place = placeOfSeg(k), v = Math.abs(k) % 2, entrance = k > 0 && k % SEGS_PER_PLACE === 0;
   const s = acquire('seg' + place + '.' + v + (entrance ? 'e' : ''), () => world.buildSegment(place, v, entrance));
   s.visible = true; s.position.set(0, 0, k * SEG_LEN); s.matrixAutoUpdate = false; s.updateMatrix();
+  // FPS: Auto-phone par aadhe glow sprites (har dusra), baaki quality par saare wapas
+  let _spr = 0; s.traverse((o) => { if (o.isSprite) { o.visible = !(autoPhone() && (_spr++ % 2 === 1)) && save.settings.quality !== 'low'; } });
   s.userData.k = k;
   scene.add(s);
   return s;
@@ -537,7 +540,7 @@ function layTrack() {
 function recycleTrack() {
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
-    s.visible = s.position.z < G.z + (save.settings.quality === 'low' ? 135 : save.settings.quality === 'medium' ? 165 : 195); // fog ke paar ke tukde draw nahi
+    s.visible = s.position.z < G.z + (save.settings.quality === 'low' || autoPhone() ? 140 : save.settings.quality === 'medium' ? 165 : 195); // FPS: Auto-phone 140m
     if (s.position.z + SEG_LEN / 2 >= G.z - 34) continue;
     const k = s.userData.k + SEG_COUNT;
     release(s);
@@ -807,11 +810,22 @@ function setGLBClip(name, timeScale) {
   if (prev && prev !== next) prev.fadeOut(fade);
   runner.glbClip = name;
 }
+function shrinkTex(tex) { // FPS: phone par GLB texture 512 tak (GPU bandwidth kam)
+  if (!PHONE || !tex || !tex.image) return;
+  const img = tex.image, w = img.width || 0, h = img.height || 0;
+  if (Math.max(w, h) <= 512) return;
+  try {
+    const k = 512 / Math.max(w, h), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    tex.image = c; tex.needsUpdate = true;
+  } catch (e) { /* texture waisi hi rahegi */ }
+}
 async function loadSheruGLB() {
   try {
     const [{ GLTFLoader }, modelMod] = await Promise.all([
       import('three/addons/loaders/GLTFLoader.js'),
-      import('./sheru-model.js?v=qa2'),
+      import('./sheru-model.js?v=fps1'),
     ]);
     const b64 = modelMod.SHERU_GLB_BASE64;
     const bin = atob(b64);
@@ -830,8 +844,8 @@ async function loadSheruGLB() {
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         ms.forEach((m) => {
           if (m && !mats.includes(m)) mats.push(m);
-          if (m && m.map) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = Math.min(PHONE ? 2 : 4, renderer.capabilities.getMaxAnisotropy()); m.map.needsUpdate = true; }
-          if (m && m.emissiveMap) m.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+          if (m && m.map) { shrinkTex(m.map); m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = Math.min(PHONE ? 1 : 4, renderer.capabilities.getMaxAnisotropy()); m.map.needsUpdate = true; }
+          if (m && m.emissiveMap) { shrinkTex(m.emissiveMap); m.emissiveMap.colorSpace = THREE.SRGBColorSpace; }
           if (m && m.isMeshStandardMaterial) { m.roughness = Math.min(Math.max(m.roughness, 0.34), 0.72); m.envMapIntensity = 0.85; } // fur/suit sheen, model waisa hi
         });
       }
@@ -886,7 +900,7 @@ async function loadCrocGLB() {
   try {
     const [{ GLTFLoader }, modelMod] = await Promise.all([
       import('three/addons/loaders/GLTFLoader.js'),
-      import('./crocodile-model.js?v=qa2'),
+      import('./crocodile-model.js?v=fps1'),
     ]);
     const b64 = modelMod.CROCODILE_GLB_BASE64;
     const bin = atob(b64);
@@ -903,8 +917,8 @@ async function loadCrocGLB() {
         o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         ms.forEach((m) => {
-          if (m && m.map) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = Math.min(PHONE ? 2 : 4, renderer.capabilities.getMaxAnisotropy()); m.map.needsUpdate = true; }
-          if (m && m.emissiveMap) m.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+          if (m && m.map) { shrinkTex(m.map); m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = Math.min(PHONE ? 1 : 4, renderer.capabilities.getMaxAnisotropy()); m.map.needsUpdate = true; }
+          if (m && m.emissiveMap) { shrinkTex(m.emissiveMap); m.emissiveMap.colorSpace = THREE.SRGBColorSpace; }
           if (m && m.isMeshStandardMaterial) { m.roughness = Math.min(Math.max(m.roughness, 0.34), 0.72); m.envMapIntensity = 0.85; } // fur/suit sheen, model waisa hi
         });
       }
@@ -936,7 +950,11 @@ function animateCroc(dt) {
   if (!officer.group.visible) return; // hidden croc: no matrix/mixer cost
   officer.glbTS = damp(officer.glbTS, officer.glbTSTarget, 7, dt);
   const ca = officer.glbActions[officer.glbClip]; if (ca) ca.timeScale = officer.glbTS;
-  officer.glbMixer.update(dt);
+  // FPS: 199-node croc peeche ho to mixer har dusre frame (dt jod kar, animation wahi)
+  officer._mixAcc = (officer._mixAcc || 0) + dt;
+  const behind = G.state === 'playing' && officer.group.position.z < G.z - 1.5;
+  if (behind && autoPhone() && (officer._mixSkip = !officer._mixSkip)) return;
+  officer.glbMixer.update(officer._mixAcc); officer._mixAcc = 0;
 }
 
 /* ---------------- Sheru Bhai Fashion Store ----------------
@@ -1537,7 +1555,7 @@ const pPos = new Float32Array(P_COUNT * 3), pVel = new Float32Array(P_COUNT * 3)
 pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
 const particles = new THREE.Points(pGeo, new THREE.PointsMaterial({ color: 0xffe9a8, size: 0.14, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
 particles.frustumCulled = false; scene.add(particles);
-let pCursor = 0, pAlive = 0, dynQ = 1; // dynQ: auto-scaler particle/rain factor
+let pCursor = 0, pAlive = 0, dynQ = PHONE ? 0.7 : 1; // dynQ: auto-scaler particle/rain factor
 function burst(x, y, z, n, color, spread, up) {
   particles.material.color.setHex(color);
   const count = Math.round(n * qualityFactor() * dynQ);
@@ -1857,7 +1875,7 @@ function updateTheme(dt) {
   scene.fog.color.lerp(_effFog, t);
   // dhundh: door ki visibility kam, par paas ki rukawatein saaf (near bhi scale hota hai)
   scene.fog.near = damp(scene.fog.near, themeTarget.fogNear * w.fogNearK, 0.5, dt);
-  scene.fog.far = damp(scene.fog.far, themeTarget.fogFar * w.fogFarK, 0.5, dt);
+  scene.fog.far = damp(scene.fog.far, Math.min(themeTarget.fogFar * w.fogFarK, autoPhone() ? 148 : 999), 0.5, dt);
   sun.color.lerp(themeTarget.sun, t);
   sun.intensity = lerp(sun.intensity, themeTarget.sunI * w.sunK + WX.flash * 7, t);
   hemi.intensity = lerp(hemi.intensity, themeTarget.hemi * w.hemiK + WX.flash * 2.6, t);
@@ -1896,22 +1914,23 @@ let obstacles = [], coinsArr = [], powers = [], debris = [];
 let nextSpawnZ = 55, nextPowerZ = 150, nextChestZ = 420;
 const coinGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.09, 16);
 
-let renderScale = 1; // auto-scaler multiplier (drops if FPS is low)
+let renderScale = PHONE ? 0.75 : 1; // FPS: Auto-phone 0.75 se shuru, 60 target
+let glowKill = false; // scaler ne glow band kiye to applyQuality wapas na khole
 function qualityFactor() { const q = save.settings.quality; return q === 'high' ? 1 : q === 'medium' ? 0.65 : q === 'low' ? 0.35 : PHONE ? 0.5 : 0.8; }
 function applyQuality() {
   const q = save.settings.quality; // 'auto' starts at medium and scales down if needed
   const dpr = window.devicePixelRatio || 1;
-  const cap = q === 'high' ? 1.75 : q === 'medium' ? 1.2 : q === 'low' ? 1 : PHONE ? 1.15 : 1.5;
-  renderer.setPixelRatio(Math.max(0.55, Math.min(dpr, cap) * renderScale));
+  const cap = q === 'high' ? 1.75 : q === 'medium' ? 1.2 : q === 'low' ? 1 : PHONE ? 1 : 1.5; // Auto-phone pixelRatio 1 x renderScale
+  renderer.setPixelRatio(Math.max(0.5, Math.min(dpr, cap) * (q === 'auto' ? renderScale : 1)));
   const shadows = q === 'high' || q === 'medium' || (q === 'auto' && !PHONE);
   headSpots.forEach((s) => { s.visible = q === 'high'; });
-  heroFill.visible = q !== 'low'; // Low: ek light kam, sabse tez
+  heroFill.visible = q !== 'low' && !autoPhone(); // FPS: Auto-phone par fill light band
   const shadowType = (q === 'high' || q === 'medium') ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   if (renderer.shadowMap.type !== shadowType) {
     renderer.shadowMap.type = shadowType;
     scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
   }
-  lampGlows.forEach((g) => { g.visible = q !== 'low'; g.material.visible = q !== 'low'; });
+  lampGlows.forEach((g) => { g.visible = q !== 'low' && !glowKill; g.material.visible = q !== 'low' && !glowKill; });
   if (renderer.shadowMap.enabled !== shadows) {
     renderer.shadowMap.enabled = shadows;
     scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
@@ -1928,19 +1947,25 @@ let fpsAcc = 0, fpsFrames = 0, fpsTimer = 0, goodWindows = 0;
 function autoScale(dt) {
   if (save.settings.quality !== 'auto') return;
   fpsAcc += dt; fpsFrames++; fpsTimer += dt;
-  if (fpsTimer < 0.5) return;
+  if (fpsTimer < 0.35) return; // FPS: tez reaction (pehle 0.5s)
   const fps = fpsFrames / Math.max(0.001, fpsAcc);
   fpsAcc = 0; fpsFrames = 0; fpsTimer = 0;
-  if (fps < 48) {
+  if (fps < 50) {
     goodWindows = 0;
-    if (renderScale > 0.55) { renderScale = Math.max(0.55, renderScale - 0.08); applyQuality(); }
-    if (fps < 40) dynQ = Math.max(0.3, dynQ - 0.25); // particles/rain kam
-    if (fps < 32) lampGlows.forEach((g) => { g.visible = false; }); // glow sprites band
-  } else if (fps > 58 && renderScale < 1) {
-    if (++goodWindows >= 4) { goodWindows = 0; renderScale = Math.min(1, renderScale + 0.08); dynQ = Math.min(1, dynQ + 0.25); applyQuality(); }
+    const step = fps < 28 ? 0.2 : fps < 38 ? 0.14 : fps < 45 ? 0.09 : 0.05;
+    if (renderScale > 0.5) { renderScale = Math.max(0.5, renderScale - step); applyQuality(); }
+    if (fps < 45) dynQ = Math.max(0.15, dynQ - 0.2); // particles/rain/weather kam
+    if (fps < 38 && !glowKill) { glowKill = true; lampGlows.forEach((g) => { g.visible = false; g.material.visible = false; }); }
+  } else if (fps > 57) {
+    const maxRS = PHONE ? 0.9 : 1;
+    if (++goodWindows >= 3 && (renderScale < maxRS || dynQ < 1 || glowKill)) {
+      goodWindows = 0;
+      if (glowKill) { glowKill = false; applyQuality(); }
+      else if (dynQ < 1) dynQ = Math.min(1, dynQ + 0.2);
+      else { renderScale = Math.min(maxRS, renderScale + 0.05); applyQuality(); }
+    }
   } else goodWindows = 0;
 }
-
 /* ---------------- obstacle / pickup builders ---------------- */
 const TRAIN_LENGTHS = [24, 28, 32], LIVERIES = [0, 1, 2, 3];
 const RAMP_LEN = 5.5;
@@ -2137,6 +2162,7 @@ function spawnPower(lane, z, id) {
   const blocked = (l) => obstacles.some((o) => o.lane === l && z > o.z0 - 3 && z < o.z1 + 3);
   if (blocked(lane)) lane = [0, 1, 2].find((l) => !blocked(l)) ?? lane;
   const g = getPower(type);
+  g.traverse((o) => { if (o.isSprite) o.visible = !autoPhone(); }); // FPS: pickup glow Auto-phone par band
   g.position.set(LANES[lane], 1.15, z); g.rotation.set(0, 0, 0);
   scene.add(g);
   powers.push({ group: g, ring: g.getObjectByName('ring'), type, lane, z, taken: false });
@@ -2642,6 +2668,7 @@ function buildAmbient() {
 function updateAmbient(dt, t) {
   if (!birds) buildAmbient();
   const showBirds = save.settings.quality !== 'low' && rainAmount < 0.55 && WX.name !== 'stormy';
+  birds.children.forEach((b, i) => { b.visible = !autoPhone() || i < 4; }); // FPS: aadhe panchhi
   birds.visible = showBirds;
   if (showBirds) birds.children.forEach((b) => {
     const u = b.userData, a = t * u.sp + u.ph;
@@ -2657,16 +2684,16 @@ function updateAmbient(dt, t) {
     waterfall.material.map.offset.y -= dt * 0.9;
   }
   const lowQ = save.settings.quality === 'low';
-  fishes.visible = !lowQ && currentPlace === 6;
+  fishes.visible = !lowQ && currentPlace === 6; fishes.children.forEach((f, i) => { if (autoPhone() && i >= 3) f.visible = false; });
   if (fishes.visible) fishes.children.forEach((f) => {
     const u = f.userData, cyc = (t * u.sp + u.ph) % 1; // 0..1 uchhaal ka chakkar
     const jump = Math.sin(cyc * Math.PI);
     f.position.set(u.side * u.x, -3.35 + jump * 1.9, G.z + 14 + ((u.off + t * 2) % 95));
     f.rotation.x = (0.5 - cyc) * 1.5;
     f.rotation.y = u.side > 0 ? 0.25 : -0.25;
-    f.visible = cyc > 0.04 && cyc < 0.96;
+    f.visible = cyc > 0.04 && cyc < 0.96 && !(autoPhone() && fishes.children.indexOf(f) >= 3);
   });
-  treeMonkeys.visible = !lowQ && (currentPlace === 1 || currentPlace === 9);
+  treeMonkeys.visible = !lowQ && (currentPlace === 1 || currentPlace === 9); treeMonkeys.children.forEach((m, i) => { m.visible = !(autoPhone() && i >= 2); });
   if (treeMonkeys.visible) treeMonkeys.children.forEach((m) => {
     const u = m.userData.tree;
     const hop = Math.abs(Math.sin(t * 2.6 + u.ph));
@@ -3113,7 +3140,7 @@ function wirePanel() {
   if (ghostT) ghostT.onclick = () => { save.settings.ghost = save.settings.ghost === false; persist(); ghostT.textContent = save.settings.ghost ? 'ON' : 'OFF'; AudioSys.click(); };
   if (mus) mus.oninput = () => { save.settings.music = mus.value / 100; persist(); AudioSys.init(); AudioSys.applyVolumes(); };
   if (sfx) sfx.oninput = () => { save.settings.sfx = sfx.value / 100; persist(); AudioSys.init(); AudioSys.applyVolumes(); AudioSys.click(); };
-  if (qual) qual.onchange = () => { save.settings.quality = qual.value; persist(); applyQuality(); toast('Graphics: ' + qual.value); };
+  if (qual) qual.onchange = () => { save.settings.quality = qual.value; persist(); renderScale = PHONE ? 0.75 : 1; dynQ = PHONE ? 0.7 : 1; glowKill = false; applyQuality(); toast('Graphics: ' + qual.value); };
   if (shake) shake.onclick = () => { save.settings.shake = !save.settings.shake; persist(); shake.textContent = save.settings.shake ? 'ON' : 'OFF'; AudioSys.click(); };
 }
 
@@ -3500,7 +3527,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     G._clean = (G._clean || 0) - dt; if (G._clean <= 0) { G._clean = 0.5; cleanupEntities(); }
     // obstacles: move oncoming, warn, collide, near-miss
     for (const o of obstacles) {
-      o.group.visible = o.z0 < G.z + (save.settings.quality === 'low' ? 135 : 175);
+      o.group.visible = o.z0 < G.z + (save.settings.quality === 'low' || autoPhone() ? 140 : 175);
       const animated = o.type === 'oncoming' || o.type === 'rockfall' || o.type === 'rolling' || o.type === 'swing';
       if (!animated && o.z0 > G.z + 2) continue; // aage wala abhi collision nahi
       if (o.type === 'rockfall' && !o.landed) {
@@ -3593,7 +3620,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     // power-ups
     for (const p of powers) {
       if (G.state !== 'playing') break;
-      p.group.visible = !p.taken && p.z < G.z + 120;
+      p.group.visible = !p.taken && p.z < G.z + (autoPhone() ? 90 : 120); // FPS: door ke pickup glow band
       if (p.taken || p.z > G.z + 55 || p.z < G.z - 8) continue;
       p.group.rotation.y += dt * 2.6;
       p.ring.rotation.x += dt * 3.4;
@@ -3618,7 +3645,7 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
       else if (snowAmount > 0.3) burst(fx, G.y + 0.06, G.z - 0.35, 3, 0xffffff, 0.5, 0.7);
       else burst(fx, G.y + 0.06, G.z - 0.35, 3, 0xcbb59a, 0.55, 0.8);
     }
-    if (visual) { hudTimer -= frameDt; if (hudTimer <= 0) { hudTimer = 0.12; updateHUD(); } }
+    if (visual) { hudTimer -= frameDt; if (hudTimer <= 0) { hudTimer = autoPhone() ? 0.2 : 0.12; updateHUD(); } }
   }
   // debris physics (visual frame only)
   if (visual && debris.length) {
@@ -3891,7 +3918,7 @@ function buildAnimal(species, golden){
   return g;
 }
 function spawnAnimal(){
-  if(save.settings.quality==='low') return; if(save.settings.quality==='medium' && MEGA.animals.length>=5) return;
+  if(save.settings.quality==='low') return; if(MEGA.animals.length>=(save.settings.quality==='high'?8:save.settings.quality==='medium'?5:autoPhone()?3:6)) return;
   const pool = PLACE_ANIMALS[currentPlace] || PLACE_ANIMALS[1];
   const golden = Math.random()<0.035;
   const sp = pick(pool); const a = buildAnimal(sp,golden);
@@ -3912,12 +3939,12 @@ function buildButterflies(){
 function updateWildlife(dt,t){
   if(!MEGA.butterflies) buildButterflies();
   const show = save.settings.quality!=='low';
-  MEGA.butterflies.visible=show && G.state==='playing';
+  MEGA.butterflies.visible=show && !autoPhone() && G.state==='playing';
   if(MEGA.butterflies.visible){ MEGA.butterflies.position.z=G.z+10; MEGA.butterflies.position.y=Math.sin(t*2.3)*.25; MEGA.butterflies.rotation.y=Math.sin(t*.4)*.15; }
   if(G.state!=='playing') { MEGA.animals.forEach(a=>a.visible=false); return; }
   if(!MEGA._aniT) MEGA._aniT=2;
   MEGA._aniT-=dt;
-  if(MEGA._aniT<=0){ MEGA._aniT=rand(3.5,7); if(MEGA.animals.length<(save.settings.quality==='high'?8:6)) spawnAnimal(); }
+  if(MEGA._aniT<=0){ MEGA._aniT=rand(3.5,7); if(MEGA.animals.length<(save.settings.quality==='high'?8:save.settings.quality==='medium'?5:autoPhone()?3:6)) spawnAnimal(); }
   MEGA.soundT-=dt;
   if(MEGA.soundT<=0){ MEGA.soundT=rand(7,15); if(Math.random()<.6) AudioSys.tone(rand(1200,1900),.12,'sine',.035,rand(1600,2400)); }
   for(let i=MEGA.animals.length-1;i>=0;i--){
