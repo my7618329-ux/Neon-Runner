@@ -11,8 +11,8 @@ const defaultSave = () => ({
   settings: { music: 0.55, sfx: 0.8, quality: 'auto', shake: true, ghost: true, camera: 'follow', fps: false },
   diamonds: 0, story: { done: {} }, raceWins: 0, raceHistory: [],
   weekly: null, daily: null, tourney: null, lastSpin: '', records: [], ghost: null,
-  missionsClaimed: [], achievements: [], lastDaily: '',
-  stats: { coins: 0, distance: 0, jumps: 0, nearMiss: 0, powerups: 0, runs: 0, slides: 0, bossWins: 0, cleanRuns: 0 },
+  missionsClaimed: [], achievements: [], lastDaily: '', achClaimed: [], rewardHistory: [], rewardCal: { day: 0, lastClaim: '', streak: 0, totalClaims: 0 },
+  stats: { coins: 0, distance: 0, jumps: 0, nearMiss: 0, powerups: 0, runs: 0, slides: 0, bossWins: 0, cleanRuns: 0, chests: 0, missionsDone: 0, maxSpeed: 0 },
   tutorialDone: false,
 });
 let save = defaultSave();
@@ -28,6 +28,9 @@ try {
   if (!save.story || typeof save.story !== 'object') save.story = { done: {} };
   if (!save.story.done) save.story.done = {};
   if (!Array.isArray(save.raceHistory)) save.raceHistory = [];
+  if (!Array.isArray(save.achClaimed)) save.achClaimed = [];
+  if (!Array.isArray(save.rewardHistory)) save.rewardHistory = [];
+  if (!save.rewardCal || typeof save.rewardCal !== 'object') save.rewardCal = { day: 0, lastClaim: '', streak: 0, totalClaims: 0 };
 } catch (e) { /* storage unavailable — play session-only */ }
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 
@@ -995,6 +998,11 @@ const SPECIAL_OUTFITS = [
   { id: 'sp_street', name: 'Street Fashion', icon: '🔥', price: 1500, preset: { top: 'hoodie_purple', bottom: 'cargo_camo', shoes: 'sneakers_blue', hat: 'cap_red', backpack: 'backpack_red', chain: 'chain_silver' } },
   { id: 'sp_royal', name: 'Royal Golden Outfit', icon: '👑', price: 5000, preset: { top: 'designer_gold', bottom: 'pants_white', shoes: 'shoes_gold', hat: 'hat_crown', glasses: 'glasses_gold', chain: 'chain_gold', watch: 'watch_gold' } },
   { id: 'sp_ninja', name: 'Ninja Outfit', icon: '🥷', price: 2400, preset: { top: 'hoodie_black', bottom: 'jeans_black', shoes: 'boots_black', mask: 'mask_ninja' } },
+  { id: 'sp_golden', name: 'Golden Lion Outfit', icon: '🌟', price: 0, lockAch: 'a_coin_master', preset: { top: 'designer_gold', bottom: 'pants_white', shoes: 'shoes_gold', glasses: 'glasses_gold', chain: 'chain_gold' } },
+  { id: 'sp_ice', name: 'Ice Lion Outfit', icon: '🧊', price: 0, lockAch: 'a_explorer', preset: { top: 'shirt_full_white', bottom: 'jeans_blue', shoes: 'sneakers_blue', hat: 'cap_blue', glasses: 'glasses_blue' } },
+  { id: 'sp_fire', name: 'Fire Lion Outfit', icon: '🔥', price: 0, lockAch: 'a_boss_slayer', preset: { top: 'tee_red', bottom: 'pants_red', shoes: 'sneakers_red', cape: 'cape_red' } },
+  { id: 'sp_jungle', name: 'Jungle Explorer Outfit', icon: '🌴', price: 0, lockAch: 'a_world_traveler', preset: { top: 'shirt_half_green', bottom: 'cargo_camo', shoes: 'boots_brown', backpack: 'backpack_red' } },
+  { id: 'sp_legendary', name: 'Legendary Crown Outfit', icon: '👑', price: 0, lockAch: 'a_legendary', preset: { top: 'designer_gold', bottom: 'pants_white', shoes: 'shoes_gold', hat: 'hat_crown', glasses: 'glasses_gold', chain: 'chain_gold', cape: 'cape_red' } },
 ];
 // hero preset uses red boots alias
 SHOP_ITEMS.push({ id: 'boots_red2', cat: 'shoes', slot: 'shoes', name: 'Hero Boots', icon: '🥾', price: 700, style: 'boots', color: 0xb91c1c, color2: 0x450a0a });
@@ -2295,24 +2303,48 @@ const MISSIONS = [
   { id: 'm_coins2', name: 'Coin Tycoon', desc: 'Collect 1,500 coins total', stat: 'coins', target: 1500, reward: 250 },
   { id: 'm_dist2', name: 'Marathon Runner', desc: 'Run 10,000m total', stat: 'distance', target: 10000, reward: 300 },
 ];
+function logReward(source, coins, diamonds) {
+  save.rewardHistory = save.rewardHistory || [];
+  save.rewardHistory.unshift({ source, coins: coins || 0, diamonds: diamonds || 0, date: new Date().toLocaleDateString() });
+  save.rewardHistory = save.rewardHistory.slice(0, 50);
+}
+function grantReward(source, coins, diamonds) {
+  if (coins) save.bank += coins;
+  if (diamonds) save.diamonds = (save.diamonds || 0) + diamonds;
+  logReward(source, coins, diamonds); persist(); refreshMenu();
+}
+const worldsUnlockedCount = () => { try { return STORY_WORLDS.filter((w, i) => storyUnlocked(i)).length; } catch (e) { return 1; } };
 const ACHIEVEMENTS = [
-  { id: 'a_first', name: 'First Run', test: () => save.stats.runs >= 1 },
-  { id: 'a_score', name: 'Score 10,000', test: () => save.best >= 10000 },
-  { id: 'a_rich', name: '500 Coin Bank', test: () => save.bank >= 500 },
-  { id: 'a_district', name: 'District Cleared', test: () => G.district >= 1 || save.stats.distance >= 500 },
-  { id: 'a_near', name: '10 Near Misses', test: () => save.stats.nearMiss >= 10 },
+  { id: 'a_first', name: 'First Run', desc: 'Pehli daud poori karo', tier: '🥉 Bronze', target: 1, val: () => save.stats.runs, reward: 50, dia: 0 },
+  { id: 'a_coin_collector', name: 'Coin Collector', desc: '1,000 coins collect karo', tier: '🥉 Bronze', target: 1000, val: () => save.stats.coins, reward: 150, dia: 2 },
+  { id: 'a_coin_master', name: 'Coin Master', desc: '10,000 coins collect karo', tier: '🥇 Gold', target: 10000, val: () => save.stats.coins, reward: 1000, dia: 15, outfit: 'sp_golden' },
+  { id: 'a_long_runner', name: 'Long Runner', desc: 'Kul 5,000m daudo', tier: '🥉 Bronze', target: 5000, val: () => Math.floor(save.stats.distance), reward: 200, dia: 2 },
+  { id: 'a_marathon', name: 'Marathon Lion', desc: 'Kul 20,000m daudo', tier: '🥈 Silver', target: 20000, val: () => Math.floor(save.stats.distance), reward: 600, dia: 8 },
+  { id: 'a_jump_master', name: 'Jump Master', desc: '100 baar jump karo', tier: '🥈 Silver', target: 100, val: () => save.stats.jumps, reward: 300, dia: 3 },
+  { id: 'a_survivor', name: 'Survivor', desc: 'Bina takraye daud poori karo', tier: '🥈 Silver', target: 1, val: () => save.stats.cleanRuns, reward: 250, dia: 3 },
+  { id: 'a_speed', name: 'Speed Champion', desc: '40 speed tak pahuncho', tier: '🥇 Gold', target: 40, val: () => Math.floor(save.stats.maxSpeed || 0), reward: 500, dia: 5 },
+  { id: 'a_boss_hunter', name: 'Boss Hunter', desc: 'Pehla boss harao', tier: '🥈 Silver', target: 1, val: () => save.stats.bossWins, reward: 400, dia: 5 },
+  { id: 'a_boss_slayer', name: 'Boss Slayer', desc: '10 boss harao', tier: '💎 Diamond', target: 10, val: () => save.stats.bossWins, reward: 2000, dia: 30, outfit: 'sp_fire' },
+  { id: 'a_explorer', name: 'Explorer', desc: '3 worlds unlock karo', tier: '🥈 Silver', target: 3, val: worldsUnlockedCount, reward: 400, dia: 5, outfit: 'sp_ice' },
+  { id: 'a_world_traveler', name: 'World Traveler', desc: 'Saare 8 worlds unlock karo', tier: '🥇 Gold', target: 8, val: worldsUnlockedCount, reward: 1200, dia: 20, outfit: 'sp_jungle' },
+  { id: 'a_mission_master', name: 'Mission Master', desc: '50 missions poore karo', tier: '🥇 Gold', target: 50, val: () => save.stats.missionsDone || 0, reward: 1000, dia: 15 },
+  { id: 'a_power_expert', name: 'Power-up Expert', desc: '100 power-ups lo', tier: '🥈 Silver', target: 100, val: () => save.stats.powerups, reward: 500, dia: 5 },
+  { id: 'a_racing_champ', name: 'Racing Champion', desc: '10 races jeeto', tier: '🥇 Gold', target: 10, val: () => save.raceWins || 0, reward: 1000, dia: 15 },
+  { id: 'a_treasure', name: 'Treasure Hunter', desc: '20 treasure chests dhoondo', tier: '🥈 Silver', target: 20, val: () => save.stats.chests || 0, reward: 600, dia: 8 },
+  { id: 'a_daily_player', name: 'Daily Player', desc: '7 din daily reward lo', tier: '🥉 Bronze', target: 7, val: () => (save.rewardCal && save.rewardCal.totalClaims) || 0, reward: 300, dia: 5 },
+  { id: 'a_legendary', name: 'Legendary Lion', desc: 'Baaki saari 17 achievements unlock karo', tier: '💎 Diamond', target: 17, val: () => ACHIEVEMENTS.filter((x) => x.id !== 'a_legendary' && save.achievements.includes(x.id)).length, reward: 5000, dia: 100, outfit: 'sp_legendary' },
 ];
 function checkAchievements() {
   ACHIEVEMENTS.forEach((a) => {
-    if (!save.achievements.includes(a.id) && a.test()) {
-      save.achievements.push(a.id); persist();
-      toast('🏅 Achievement unlocked: ' + a.name);
+    if (!save.achievements.includes(a.id) && a.val() >= a.target) {
+      save.achievements.push(a.id);
+      if (a.outfit && !save.sheruOwned.includes(a.outfit)) save.sheruOwned.push(a.outfit);
+      persist();
+      toast('🏅 Achievement unlocked: ' + a.name + (a.outfit ? ' + outfit unlock!' : ' — Rewards mein claim karo'));
       AudioSys.fanfare();
     }
   });
 }
-
-
 /* ---------------- pro features: weekly / spin / trophies / records / ghost / chest / ambient ---------------- */
 const WEEKLY_POOL = [
   { id: 'w_coins', name: 'Coin Rush', desc: 'Collect 400 coins this week', stat: 'coins', target: 400, reward: 200 },
@@ -2429,7 +2461,7 @@ function doSpin() {
   setTimeout(() => {
     spinning = false;
     const prize = SPIN_PRIZES[idx];
-    save.bank += prize.coins; persist(); refreshMenu();
+    grantReward('🎡 Lucky Spin', prize.coins, 0);
     toast('🎡 Lucky Spin: +' + prize.coins + ' coins!');
     AudioSys.fanfare(); checkAchievements();
     openPanel('🎡 Lucky Spin', spinHTML(), panelReturn); wirePanel();
@@ -2452,7 +2484,7 @@ function updateChests(dt, t) {
     c.group.rotation.y = Math.sin(t * 2 + c.z) * 0.25;
     c.group.position.y = Math.abs(Math.sin(t * 3 + c.z)) * 0.12;
     if (Math.abs(c.z - G.z) < 1.0 && Math.abs(G.x - LANES[c.lane]) < 1.05 && G.y < 2.0) {
-      c.taken = true; scene.remove(c.group);
+      c.taken = true; scene.remove(c.group); save.stats.chests = (save.stats.chests || 0) + 1;
       const n = pick([60, 80, 100, 150]) * (G.double > 0 ? 2 : 1);
       G.coins += n; toast('🧰 Secret Treasure! 🪙 +' + n);
       burst(G.x, 1.1, G.z, 60, 0xfbbf24, 3, 4.5); AudioSys.fanfare();
@@ -2598,6 +2630,102 @@ function updateAmbient(dt, t) {
   });
 }
 
+
+/* ---------------- Rewards Center: 30-day calendar / achievements / leaderboard / history ---------------- */
+const CAL_REWARDS = Array.from({ length: 30 }, (_, i) => {
+  const d = i + 1;
+  if (d === 7) return { coins: 700, dia: 10, label: '🎁 Bada Reward' };
+  if (d === 14) return { coins: 1200, dia: 20, label: '🎁 Bada Reward' };
+  if (d === 21) return { coins: 1800, dia: 30, label: '🎁 Bada Reward' };
+  if (d === 30) return { coins: 3000, dia: 60, label: '👑 MEGA Reward' };
+  return { coins: 100 + d * 20, dia: d % 5 === 0 ? 3 : 0, label: '' };
+});
+const rewardsState = { tab: 'daily', lb: 'score' };
+const dateKey = (dt) => dt.getFullYear() + '-' + (dt.getMonth() + 1) + '-' + dt.getDate();
+function calState() {
+  if (!save.rewardCal) save.rewardCal = { day: 0, lastClaim: '', streak: 0, totalClaims: 0 };
+  return save.rewardCal;
+}
+function calClaimedToday() { return calState().lastClaim === dateKey(new Date()) || save.lastDaily === new Date().toDateString(); }
+function rewardsHTML() {
+  const tabs = [['daily', '🎁 Daily'], ['ach', '🏅 Achievements'], ['lb', '🏆 Leaderboard'], ['hist', '🧾 History']];
+  let html = '<div class="rew-tabs">' + tabs.map(([id, label]) =>
+    `<button class="shop-tab ${rewardsState.tab === id ? 'active' : ''}" data-rew-tab="${id}">${label}</button>`).join('') + '</div>';
+  html += `<p class="muted">🪙 <b>${save.bank.toLocaleString()}</b> coins · 💎 <b>${save.diamonds || 0}</b> diamonds</p>`;
+  if (rewardsState.tab === 'daily') {
+    const cal = calState(), claimed = calClaimedToday();
+    const nextDay = cal.day >= 30 ? 1 : cal.day + 1;
+    const r = CAL_REWARDS[nextDay - 1];
+    const midnight = new Date(); midnight.setHours(24, 0, 0, 0);
+    const ms = midnight - Date.now(), hh = Math.floor(ms / 3600000), mm = Math.floor(ms % 3600000 / 60000);
+    html += `<h3 style="margin:8px 0 4px">📅 30-Day Daily Rewards</h3>
+      <p class="muted">🔥 Streak: <b>${cal.streak || 0} din</b> · Din miss ho jaye to progress nahi ghatega, agla din wahi se milega.</p>
+      <div class="cal-grid">` + CAL_REWARDS.map((rw, i) => {
+        const d = i + 1, done = d <= cal.day, isNext = d === nextDay && !claimed;
+        return `<div class="cal-day ${done ? 'done' : ''} ${isNext ? 'next' : ''} ${[7,14,21,30].includes(d) ? 'big' : ''}">
+          <div class="cal-num">${done ? '✅' : 'Day ' + d}</div><div>🪙${rw.coins}</div>${rw.dia ? `<div>💎${rw.dia}</div>` : ''}${rw.label ? `<div class="cal-label">${rw.label}</div>` : ''}</div>`;
+      }).join('') + `</div>
+      <button class="big-btn gold" id="btn-cal-claim" style="width:100%" ${claimed ? 'disabled' : ''}>${claimed ? '✅ Aaj ka reward mil gaya — agla ' + hh + 'h ' + mm + 'm mein' : '🎁 Day ' + nextDay + ' Claim karo: 🪙' + r.coins + (r.dia ? ' + 💎' + r.dia : '')}</button>
+      <div id="cal-confetti"></div>`;
+  } else if (rewardsState.tab === 'ach') {
+    html += '<h3 style="margin:8px 0 4px">🏅 Achievements (' + save.achievements.length + '/18)</h3>' + ACHIEVEMENTS.map((a) => {
+      const got = save.achievements.includes(a.id), claimed = (save.achClaimed || []).includes(a.id);
+      const cur = Math.min(Math.floor(a.val()), a.target);
+      return `<div class="row-item"><div class="grow"><div class="name">${got ? '🏅' : '🔒'} ${a.name} <span class="sub">${a.tier}</span></div>
+        <div class="sub">${a.desc} — ${cur.toLocaleString()} / ${a.target.toLocaleString()} · Reward 🪙${a.reward}${a.dia ? ' + 💎' + a.dia : ''}${a.outfit ? ' + outfit' : ''}</div>
+        <div class="progress"><div style="width:${(cur / a.target) * 100}%"></div></div></div>
+        <button class="small-btn" data-ach-claim="${a.id}" ${(!got || claimed) ? 'disabled' : ''}>${claimed ? 'Claimed ✓' : got ? 'Claim 🎁' : 'Locked'}</button></div>`;
+    }).join('');
+  } else if (rewardsState.tab === 'lb') {
+    const lbTabs = [['score', '🏆 Score'], ['dist', '📏 Distance'], ['coins', '🪙 Coins'], ['boss', '🐊 Boss'], ['weekly', '📅 Weekly']];
+    html += '<div class="rew-tabs">' + lbTabs.map(([id, label]) =>
+      `<button class="shop-tab ${rewardsState.lb === id ? 'active' : ''}" data-lb-tab="${id}">${label}</button>`).join('') + '</div>';
+    let rows = [];
+    const recs = (save.records || []).slice();
+    if (rewardsState.lb === 'score') rows = recs.sort((a, b) => b.score - a.score).map((r) => ({ v: r.score.toLocaleString() + ' points', sub: '📏 ' + r.dist.toLocaleString() + 'm · ' + r.date }));
+    else if (rewardsState.lb === 'dist') rows = recs.sort((a, b) => b.dist - a.dist).map((r) => ({ v: r.dist.toLocaleString() + 'm', sub: '🏆 ' + r.score.toLocaleString() + ' · ' + r.date }));
+    else if (rewardsState.lb === 'coins') rows = recs.sort((a, b) => b.coins - a.coins).map((r) => ({ v: '🪙 ' + r.coins.toLocaleString(), sub: '📏 ' + r.dist.toLocaleString() + 'm · ' + r.date }));
+    else if (rewardsState.lb === 'boss') rows = [{ v: '🐊 ' + (save.stats.bossWins || 0) + ' boss jeete', sub: 'Tumhari kul boss jeet' }];
+    else rows = recs.filter((r) => r.ts && Date.now() - r.ts < 604800000).sort((a, b) => b.score - a.score)
+      .map((r) => ({ v: r.score.toLocaleString() + ' points', sub: 'Is hafte · ' + r.date }));
+    html += '<h3 style="margin:8px 0 4px">🏆 Local Leaderboard (is phone par)</h3>' +
+      (rows.length ? rows.slice(0, 10).map((r, i) =>
+        `<div class="row-item lb-row ${i === 0 ? 'lb-gold' : i === 1 ? 'lb-silver' : i === 2 ? 'lb-bronze' : ''}"><div class="grow">
+          <div class="name">${['🥇','🥈','🥉'][i] || (i + 1) + '.'} Sheru Bhai (Tum) — ${r.v}</div><div class="sub">${r.sub}</div></div>
+          <div>#${i + 1}</div></div>`).join('')
+        : '<p class="muted">Abhi koi record nahi — pehli daud lagao!</p>') +
+      `<p class="muted">🌐 Global leaderboard ke liye online server/backend chahiye, isliye ye list sirf tumhare phone ki hai — koi nakli online player nahi dikhaya gaya.</p>
+       <button class="menu-btn wide" id="btn-lb-refresh">🔄 Refresh</button>`;
+  } else {
+    const hist = save.rewardHistory || [];
+    html += '<h3 style="margin:8px 0 4px">🧾 Reward History (aakhri 50)</h3>' +
+      (hist.length ? hist.map((h) => `<div class="row-item"><div class="grow"><div class="name">${h.source}</div>
+        <div class="sub">${h.date}</div></div><div>${h.coins ? '🪙 +' + h.coins.toLocaleString() : ''}${h.diamonds ? ' 💎 +' + h.diamonds : ''}</div></div>`).join('')
+        : '<p class="muted">Abhi koi reward history nahi hai.</p>');
+  }
+  return html;
+}
+function openRewards(tab) {
+  if (tab) rewardsState.tab = tab;
+  openPanel('🎁 Rewards Center', rewardsHTML(), 'menu'); wirePanel();
+}
+function claimCalendar() {
+  if (calClaimedToday()) return;
+  const cal = calState(), today = new Date(), yesterday = new Date(Date.now() - 86400000);
+  cal.streak = cal.lastClaim === dateKey(yesterday) ? (cal.streak || 0) + 1 : 1;
+  cal.day = cal.day >= 30 ? 1 : cal.day + 1;
+  cal.lastClaim = dateKey(today); cal.totalClaims = (cal.totalClaims || 0) + 1;
+  save.lastDaily = today.toDateString();
+  const r = CAL_REWARDS[cal.day - 1];
+  grantReward('📅 Daily Calendar Day ' + cal.day, r.coins, r.dia);
+  AudioSys.fanfare(); checkAchievements();
+  const box = $('cal-confetti');
+  if (box) box.innerHTML = Array.from({ length: 28 }, (_, i) =>
+    `<span class="confetti" style="left:${(i * 37) % 100}%;animation-delay:${(i % 7) * 0.09}s;background:${['#fbbf24','#38bdf8','#f472b6','#a3e635','#a78bfa'][i % 5]}">${i % 4 === 0 ? '🪙' : ''}</span>`).join('');
+  toast('🎁 Day ' + cal.day + ' reward: +🪙' + r.coins + (r.dia ? ' +💎' + r.dia : ''));
+  setTimeout(() => openRewards('daily'), 1100);
+}
+
 /* ---------------- UI panels ---------------- */
 let panelReturn = 'menu';
 function show(id) { $(id).classList.remove('hidden'); }
@@ -2608,8 +2736,9 @@ function refreshMenu() {
   $('menu-best').textContent = save.best.toLocaleString();
   const today = new Date().toDateString();
   const daily = $('btn-daily');
-  daily.disabled = save.lastDaily === today;
-  daily.textContent = save.lastDaily === today ? '🎁 Daily Claimed ✓' : '🎁 Daily Reward +100';
+  const calClaimed = (save.rewardCal && save.rewardCal.lastClaim === today) || save.lastDaily === today;
+  daily.disabled = false;
+  daily.textContent = calClaimed ? '🎁 Daily Claimed ✓' : '🎁 Daily Reward Ready!';
   $('menu-achievements').textContent = '🏅 Achievements: ' + save.achievements.length + ' / ' + ACHIEVEMENTS.length +
     (save.achievements.length ? ' — ' + ACHIEVEMENTS.filter((a) => save.achievements.includes(a.id)).map((a) => a.name).join(' · ') : '');
 }
@@ -2636,9 +2765,11 @@ function missionsHTML() {
       <div class="progress"><div style="width:${(cur / m.target) * 100}%"></div></div></div>
       <button class="small-btn" data-claim="${m.id}" ${(!done || claimed) ? 'disabled' : ''}>${claimed ? 'Claimed ✓' : 'Claim 🪙' + m.reward}</button></div>`;
   }).join('');
-  html += '<h3 style="margin:18px 0 6px">🏅 Achievements</h3>' + ACHIEVEMENTS.map((a) => {
-    const got = save.achievements.includes(a.id);
-    return `<div class="row-item"><div class="grow"><div class="name">${got ? '🏅' : '🔒'} ${a.name}</div></div><div>${got ? 'Unlocked' : 'Locked'}</div></div>`;
+  html += '<h3 style="margin:18px 0 6px">🏅 Achievements (' + save.achievements.length + '/18)</h3>' + ACHIEVEMENTS.map((a) => {
+    const got = save.achievements.includes(a.id); const cur = Math.min(Math.floor(a.val()), a.target);
+    return `<div class="row-item"><div class="grow"><div class="name">${got ? '🏅' : '🔒'} ${a.name} <span class="sub">${a.tier}</span></div>
+      <div class="sub">${a.desc} — ${cur.toLocaleString()} / ${a.target.toLocaleString()}</div>
+      <div class="progress"><div style="width:${(cur / a.target) * 100}%"></div></div></div><div>${got ? 'Unlocked' : 'Locked'}</div></div>`;
   }).join('');
   html += weeklyHTML() + trophiesHTML();
   return html;
@@ -2655,7 +2786,7 @@ function shopIconHTML(icon, color, color2) {
   const c1 = hexCss(color), c2 = hexCss(color2 !== undefined ? color2 : color);
   return `<div class="shop-icon" style="background:linear-gradient(135deg,${c1},${c2})"><span class="shop-icon-disc" style="background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.55),${c1} 62%,${c2})">${icon}</span></div>`;
 }
-const SPECIAL_COLORS = { sp_police: 0x1e3a8a, sp_hero: 0x2563eb, sp_racing: 0x06b6d4, sp_football: 0xdc2626, sp_business: 0x1f2937, sp_street: 0x7c3aed, sp_royal: 0xf59e0b, sp_ninja: 0x111827 };
+const SPECIAL_COLORS = { sp_police: 0x1e3a8a, sp_hero: 0x2563eb, sp_racing: 0x06b6d4, sp_football: 0xdc2626, sp_business: 0x1f2937, sp_street: 0x7c3aed, sp_royal: 0xf59e0b, sp_ninja: 0x111827, sp_golden: 0xfbbf24, sp_ice: 0x7dd3fc, sp_fire: 0xef4444, sp_jungle: 0x16a34a, sp_legendary: 0xa855f7 };
 function shopHTML() {
   const cat = shopState.cat;
   const preview = shopState.preview || save.sheruEquipped;
@@ -2692,12 +2823,12 @@ function shopHTML() {
       const owned = save.sheruOwned.includes(sp.id);
       const equipped = Object.entries(sp.preset).every(([slot, id]) => save.sheruEquipped[slot] === id);
       const isSel = sel && sel.kind === 'special' && sel.id === sp.id;
-      const cant = !owned && !equipped && save.bank < sp.price;
+      const achLocked = sp.lockAch && !owned; const cant = achLocked || (!owned && save.bank < sp.price);
       return `<div class="shop-card ${equipped ? 'equipped' : ''} ${isSel ? 'selected' : ''} ${cant ? 'locked' : ''}" data-special="${sp.id}">
         ${shopIconHTML(sp.icon, SPECIAL_COLORS[sp.id] || 0x334155)}
         <div class="shop-name">${sp.name}</div>
-        <div class="shop-price">${equipped ? 'Equipped ✓' : owned ? 'Owned' : (cant ? '🔒 ' : '') + '🪙 ' + sp.price.toLocaleString()}</div>
-        <button class="small-btn ${equipped ? 'blue' : ''} ${cant ? 'cant-afford' : ''}" data-special-buy="${sp.id}" ${equipped ? 'disabled' : ''}>${equipped ? 'Equipped ✓' : owned ? 'Equip' : cant ? '🔒 Buy' : 'Buy'}</button></div>`;
+        <div class="shop-price">${equipped ? 'Equipped ✓' : owned ? 'Owned' : achLocked ? '🔒 Achievement se unlock' : (cant ? '🔒 ' : '') + '🪙 ' + sp.price.toLocaleString()}</div>
+        <button class="small-btn ${equipped ? 'blue' : ''} ${cant ? 'cant-afford' : ''}" data-special-buy="${sp.id}" ${equipped ? 'disabled' : ''}>${equipped ? 'Equipped ✓' : owned ? 'Equip' : achLocked ? '🔒 Locked' : cant ? '🔒 Buy' : 'Buy'}</button></div>`;
     }).join('') + `</div>`;
   } else {
     html += `<div class="shop-grid ${sel ? 'has-preview' : ''}">` + SHOP_ITEMS.filter((it) => it.cat === cat).map((it) => {
@@ -2779,6 +2910,7 @@ function shopPreviewSpecial(sp) {
   refreshShop();
 }
 function shopBuySpecial(sp) {
+  if (sp.lockAch && !save.sheruOwned.includes(sp.id)) { toast('🔒 Ye outfit achievement se unlock hoga — Rewards Center mein dekho'); AudioSys.click(); return; }
   if (!save.sheruOwned.includes(sp.id)) {
     if (save.bank < sp.price) { toast('🪙 Coins kam hain! Chahiye 🪙' + sp.price.toLocaleString() + ' — aur coins collect karo'); AudioSys.click(); return; }
     save.bank -= sp.price; save.sheruOwned.push(sp.id);
@@ -2829,18 +2961,30 @@ function howtoHTML() {
   </div>`;
 }
 function wirePanel() {
+  $('panel-body').querySelectorAll('[data-rew-tab]').forEach((b) => b.onclick = () => { rewardsState.tab = b.dataset.rewTab; AudioSys.click(); openRewards(); });
+  $('panel-body').querySelectorAll('[data-lb-tab]').forEach((b) => b.onclick = () => { rewardsState.lb = b.dataset.lbTab; AudioSys.click(); openRewards('lb'); });
+  const calBtn = $('btn-cal-claim'); if (calBtn) calBtn.onclick = claimCalendar;
+  const lbRef = $('btn-lb-refresh'); if (lbRef) lbRef.onclick = () => { AudioSys.click(); openRewards('lb'); toast('🔄 Leaderboard refresh ho gaya'); };
+  $('panel-body').querySelectorAll('[data-ach-claim]').forEach((b) => b.onclick = () => {
+    const a = ACHIEVEMENTS.find((x) => x.id === b.dataset.achClaim);
+    if (!a || !save.achievements.includes(a.id) || (save.achClaimed || []).includes(a.id)) return;
+    save.achClaimed.push(a.id);
+    grantReward('🏅 Achievement: ' + a.name, a.reward, a.dia);
+    AudioSys.fanfare(); toast('🏅 ' + a.name + ': +🪙' + a.reward + (a.dia ? ' +💎' + a.dia : ''));
+    openRewards('ach');
+  });
   $('panel-body').querySelectorAll('[data-story]').forEach((b) => b.onclick = () => { const [w,i]=b.dataset.story.split('-').map(Number); hide('panel-wrap'); startStory(w,i); });
   $('panel-body').querySelectorAll('[data-daily]').forEach((b) => b.onclick = () => {
     ensureDaily(); const m = DAILY_MISSIONS.find((x) => x.id === b.dataset.daily);
     if (!m || save.daily.claimed.includes(m.id) || dailyProgress(m) < m.target) return;
-    save.daily.claimed.push(m.id); save.bank += m.reward; persist();
+    save.daily.claimed.push(m.id); save.stats.missionsDone = (save.stats.missionsDone || 0) + 1; grantReward('🌞 Daily Mission: ' + m.name, m.reward, 0); checkAchievements();
     AudioSys.coin(); toast('🌞 Daily complete: +' + m.reward + ' coins');
     openPanel('🎯 Missions', missionsHTML(), panelReturn); wirePanel();
   });
   $('panel-body').querySelectorAll('[data-daily-bonus]').forEach((b) => b.onclick = () => {
     ensureDaily();
     if (save.daily.bonusClaimed || !DAILY_MISSIONS.every((m) => dailyProgress(m) >= m.target)) return;
-    save.daily.bonusClaimed = true; save.bank += 300; save.diamonds = (save.diamonds || 0) + 5; persist();
+    save.daily.bonusClaimed = true; grantReward('🎁 All Daily Bonus', 300, 5);
     AudioSys.fanfare(); toast('🎁 All Daily Bonus: +🪙300 +💎5');
     openPanel('🎯 Missions', missionsHTML(), panelReturn); wirePanel();
   });
@@ -2848,14 +2992,14 @@ function wirePanel() {
   $('panel-body').querySelectorAll('[data-tourney-claim]').forEach((b) => b.onclick = () => {
     const tr = ensureTourney();
     if (tr.claimed || !tr.bestPos || tr.bestPos > 2) return;
-    tr.claimed = true; const c = tr.bestPos === 1 ? 500 : 250; save.bank += c; save.diamonds = (save.diamonds || 0) + (tr.bestPos === 1 ? 10 : 5); persist();
+    tr.claimed = true; const c = tr.bestPos === 1 ? 500 : 250; grantReward('🏆 Weekly Tournament', c, tr.bestPos === 1 ? 10 : 5);
     AudioSys.fanfare(); toast('🏆 Weekly Tournament reward: +🪙' + c);
     openPanel('🏁 Racing', raceHTML(), panelReturn); wirePanel();
   });
   $('panel-body').querySelectorAll('[data-weekly]').forEach((b) => b.onclick = () => {
     ensureWeekly(); const w = weeklyChallenges().find((x) => x.id === b.dataset.weekly);
     if (!w || save.weekly.claimed.includes(w.id) || weeklyProgress(w) < w.target) return;
-    save.weekly.claimed.push(w.id); save.bank += w.reward; persist();
+    save.weekly.claimed.push(w.id); save.stats.missionsDone = (save.stats.missionsDone || 0) + 1; grantReward('📅 Weekly: ' + w.name, w.reward, 0); checkAchievements();
     AudioSys.coin(); toast('📅 Weekly complete: +' + w.reward + ' coins');
     openPanel('🎯 Missions', missionsHTML(), panelReturn); wirePanel();
   });
@@ -2864,7 +3008,7 @@ function wirePanel() {
   $('panel-body').querySelectorAll('[data-claim]').forEach((b) => b.onclick = () => {
     const m = MISSIONS.find((x) => x.id === b.dataset.claim);
     if (!m || save.missionsClaimed.includes(m.id)) return;
-    save.missionsClaimed.push(m.id); save.bank += m.reward; persist();
+    save.missionsClaimed.push(m.id); save.stats.missionsDone = (save.stats.missionsDone || 0) + 1; grantReward('🎯 Mission: ' + m.name, m.reward, 0); checkAchievements();
     AudioSys.coin(); toast('🎯 Mission complete: +' + m.reward + ' coins');
     openPanel('🎯 Missions', missionsHTML(), panelReturn); wirePanel();
   });
@@ -2945,7 +3089,7 @@ function resetRun() {
     score: 0, coins: 0, distance: 0, district: 0, districtStart: 0,
     magnet: 0, shield: 0, double: 0, sneakers: 0, invuln: 0, jet: 0, boost: 0, finder: 0, slowPickup: 0, ice: 0, nextBonus: 800, nightChallenge: false, revived: false, ghostRec: [], ghostIdx: 0, ghostTimer: 0,
     shake: 0, slowmo: 0, nearMissChain: 0, hintStep: 0, runTime: 0, intro: 0,
-    bankedCoins: 0, bankedDistance: 0, chase: 0, catchT: 0, inputQueue: [], coyote: 0, fastFall: false, fallSide: 1, stumbleT: 0, recoverT: 0, _fallImpact: false, _caughtBanner: false,
+    bankedCoins: 0, bankedDistance: 0, nextMilestone: 1000, _bestBonusGiven: false, chase: 0, catchT: 0, inputQueue: [], coyote: 0, fastFall: false, fallSide: 1, stumbleT: 0, recoverT: 0, _fallImpact: false, _caughtBanner: false,
   });
   runner.group.rotation.set(0, 0, 0); runner.group.scale.setScalar(1); runner.group.visible = true;
   layTrack();
@@ -3013,10 +3157,11 @@ function endRun() {
   save.bank += newCoins;
   save.stats.coins += newCoins; save.stats.distance += newDist;
   G.bankedCoins = G.coins; G.bankedDistance = Math.floor(G.distance);
-  save.records.push({ score: finalScore, dist: Math.floor(G.distance), coins: G.coins, date: new Date().toLocaleDateString() });
+  save.records.push({ score: finalScore, dist: Math.floor(G.distance), coins: G.coins, date: new Date().toLocaleDateString(), ts: Date.now(), boss: save.stats.bossWins || 0 });
   save.records.sort((a, b) => b.score - a.score); save.records = save.records.slice(0, 10);
   if (isBest && G.ghostRec && G.ghostRec.length > 12) save.ghost = { score: finalScore, samples: G.ghostRec.slice(0, 900) };
   if (ghostGroup) ghostGroup.visible = false;
+  if (isBest && finalScore > 0 && !G._bestBonusGiven) { G._bestBonusGiven = true; grantReward('🏆 New Personal Best Bonus', 200, 5); }
   persist(); checkAchievements();
   if (isBest && finalScore > 0) { banner('🏆 NEW RECORD!', 2400); [0xfbbf24,0x38bdf8,0xf472b6,0xa3e635].forEach((c,i)=>setTimeout(()=>burst(G.x,2.4,G.z+2,70,c,3.6,5.5),i*180)); AudioSys.fanfare(); }
   $('go-stats').innerHTML =
@@ -3032,13 +3177,13 @@ function endRun() {
 function districtClear() {
   // Seamless: no popup, no pause — reward + banner, keep running into next district.
   const reward = 40 + G.district * 20;
-  save.bank += reward; persist();
+  grantReward('🏁 District Clear', reward, 0);
   AudioSys.fanfare();
   G.district++; G.districtStart = G.distance;
   applyDistrictTheme(G.district);
   const d = DISTRICTS[G.district % DISTRICTS.length];
   banner('🏁 District Clear! +🪙' + reward + ' · 🏙 ' + d.name + (d.rain > 0.5 ? ' 🌧' : ''), 2200);
-  if (G.nightChallenge) { G.nightChallenge = false; save.bank += 200; persist(); setTimeout(() => toast('🌙 Night Challenge complete! +🪙200'), 2400); }
+  if (G.nightChallenge) { G.nightChallenge = false; grantReward('🌙 Night Challenge', 200, 0); setTimeout(() => toast('🌙 Night Challenge complete! +🪙200'), 2400); }
   if (d.name === 'Neon Night') { G.nightChallenge = true; setTimeout(() => { if (G.state === 'playing') banner('🌙 NIGHT CHALLENGE: district poora karo, +🪙200!', 2400); }, 2400); }
   if (Math.random() < 0.65) setTimeout(() => { if (G.state === 'playing') pickWeather(); }, 2600); // banner ke baad mausam badle
   burst(G.x, 2.2, G.z + 2, 90, 0xfbbf24, 3.4, 5);
@@ -3248,6 +3393,8 @@ function update(dtRaw, visual = true, frameDt = dtRaw) {
     const ease = clamp(G.runTime / 1.6, 0, 1);
     const easeK = ease * ease * (3 - 2 * ease);
     G.speed = lerp(14, targetSpeed, easeK);
+    if (G.speed > (save.stats.maxSpeed || 0)) save.stats.maxSpeed = G.speed;
+    if (G.distance >= (G.nextMilestone || 1000)) { const ms = G.nextMilestone; G.nextMilestone += 1000; const bonus = 50 + (ms / 1000) * 25; grantReward('📏 ' + ms + 'm Milestone', bonus, ms % 5000 === 0 ? 5 : 0); toast('📏 ' + ms + 'm milestone! +🪙' + bonus); AudioSys.fanfare(); }
     const dz = G.speed * dt;
     G.z += dz; G.distance += dz;
     G.score += dz * 2.2 * (G.double > 0 ? 2 : 1);
@@ -3792,13 +3939,13 @@ function endBoss(win){
   if(win){
     save.stats.bossWins++;
     const coins=b.final?1500:700, dia=b.final?25:10;
-    save.bank+=coins; save.diamonds=(save.diamonds||0)+dia;
+    grantReward('🐊 Boss jeeta', coins, dia);
     if(b.final) MEGA._finalDone=true;
     if(!save.sheruOwned.includes('sp_royal')) save.sheruOwned.push('sp_royal');
     persist(); refreshMenu();
     banner('🏆 BOSS HARA! +🪙'+coins+' +💎'+dia,3200); AudioSys.fanfare();
     burst(G.x,2.6,G.z+3,110,0xffd34d,4,6);
-    toast('👑 Royal outfit unlock! Shop mein pehno');
+    toast('👑 Royal outfit unlock! Shop mein pehno'); checkAchievements();
   }
 }
 function updateBoss(dt,t){
@@ -3918,11 +4065,11 @@ function updateRace(dt,t){
     const rewards={c:Math.round(base.c*mult),d:Math.round(base.d*mult)};
     const tr=ensureTourney(); if(!tr.bestPos||pos<tr.bestPos) tr.bestPos=pos;
     save.stats.cleanRuns++;
-    save.bank+=rewards.c; save.diamonds=(save.diamonds||0)+rewards.d;
+    grantReward('🏁 Race position ' + pos, rewards.c, rewards.d);
     if(pos===1) save.raceWins=(save.raceWins||0)+1;
     save.raceHistory=save.raceHistory||[]; save.raceHistory.unshift({pos,date:new Date().toLocaleDateString(),time:Math.round(G.runTime)}); save.raceHistory=save.raceHistory.slice(0,10);
     persist(); refreshMenu();
-    banner('🏁 Race khatam! Position '+pos+' · +🪙'+rewards.c+' +💎'+rewards.d,3600);
+    checkAchievements(); banner('🏁 Race khatam! Position '+pos+' · +🪙'+rewards.c+' +💎'+rewards.d,3600);
     AudioSys.fanfare(); burst(G.x,2.6,G.z+2,100,0xfbbf24,4,6);
     el.classList.add('hidden');
     setTimeout(()=>{ if(G.state==='playing') crash(); },2500);
@@ -3970,16 +4117,16 @@ function checkStoryEnd(){
     save.story=save.story||{done:{}}; save.story.done=save.story.done||{};
     if(!save.story.done[s.w+'-'+s.i]){
       const before=storyDoneCount(s.w);
-      save.story.done[s.w+'-'+s.i]=true; save.bank+=s.reward; save.diamonds=(save.diamonds||0)+2; save.stats.cleanRuns++;
+      save.story.done[s.w+'-'+s.i]=true; save.stats.missionsDone=(save.stats.missionsDone||0)+1; grantReward('📖 Story Mission', s.reward, 2); save.stats.cleanRuns++;
       const after=storyDoneCount(s.w);
       let extra='';
       if(after>=10 && !(save.story.worldBonus&&save.story.worldBonus[s.w])){
         save.story.worldBonus=save.story.worldBonus||{}; save.story.worldBonus[s.w]=true;
-        save.bank+=1000; save.diamonds+=20; extra=' 👑 WORLD COMPLETE! +🪙1000 +💎20';
+        grantReward('👑 World Complete', 1000, 20); extra=' 👑 WORLD COMPLETE! +🪙1000 +💎20';
         [0xfbbf24,0x38bdf8,0xf472b6].forEach((c,ci)=>setTimeout(()=>burst(G.x,2.6,G.z+2,90,c,4,6),ci*250));
       } else if(before<3 && after>=3 && s.w<7) extra=' 🔓 Naya world unlock: '+STORY_WORLDS[s.w+1].name+'!';
       persist(); refreshMenu();
-      setTimeout(()=>banner('🌟 Story Mission Complete! +🪙'+s.reward+' +💎2'+extra,3800),400); AudioSys.fanfare(); }
+      checkAchievements(); setTimeout(()=>banner('🌟 Story Mission Complete! +🪙'+s.reward+' +💎2'+extra,3800),400); AudioSys.fanfare(); }
   }
   MEGA.story=null;
 }
@@ -4052,6 +4199,7 @@ function wireButtons() {
   click('btn-shop', () => { openShop(); AudioSys.click(); });
   click('btn-spin', () => { openPanel('🎡 Lucky Spin', spinHTML(), 'menu'); wirePanel(); AudioSys.click(); });
   click('btn-records', () => { openPanel('🏆 Records', recordsHTML(), 'menu'); wirePanel(); AudioSys.click(); });
+  const rewBtn = $('btn-rewards'); if (rewBtn) rewBtn.addEventListener('click', () => { AudioSys.init(); openRewards('daily'); AudioSys.click(); });
   // Drag on the transparent preview area (outside the sheet) rotates Sheru 360°.
   let shopDragX = null;
   const wrap = $('panel-wrap');
@@ -4072,12 +4220,7 @@ function wireButtons() {
   click('btn-howto', () => { openPanel('❓ How to Play', howtoHTML(), 'menu'); AudioSys.click(); });
   click('btn-settings', () => { openPanel('⚙️ Settings', settingsHTML(), 'menu'); wirePanel(); AudioSys.click(); });
   click('panel-close', () => { closePanel(); AudioSys.click(); });
-  click('btn-daily', () => {
-    const today = new Date().toDateString();
-    if (save.lastDaily === today) return;
-    save.lastDaily = today; save.bank += 100; persist(); refreshMenu();
-    toast('🎁 Daily reward: +100 coins'); AudioSys.fanfare(); checkAchievements();
-  });
+click('btn-daily', () => { openRewards('daily'); AudioSys.click(); });
   click('btn-pause', pauseGame);
   click('btn-resume', resumeGame);
   click('btn-restart-pause', () => { hide('pause'); startRun(); });
